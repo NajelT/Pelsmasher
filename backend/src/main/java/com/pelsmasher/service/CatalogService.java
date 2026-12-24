@@ -5,19 +5,25 @@ import com.pelsmasher.api.ApiDtos.CreateMuscleGroupRequest;
 import com.pelsmasher.api.ApiDtos.CreateTrainingOptionRequest;
 import com.pelsmasher.api.ApiDtos.ExerciseInput;
 import com.pelsmasher.api.ApiDtos.ExerciseResponse;
+import com.pelsmasher.api.ApiDtos.LastPerformanceResponse;
 import com.pelsmasher.api.ApiDtos.MuscleGroupResponse;
 import com.pelsmasher.api.ApiDtos.TrainingOptionResponse;
 import com.pelsmasher.api.ApiDtos.UpdateMuscleGroupRequest;
 import com.pelsmasher.api.ApiDtos.UpdateTrainingOptionRequest;
 import com.pelsmasher.domain.ExerciseEntity;
+import com.pelsmasher.domain.LoggedSetEntity;
 import com.pelsmasher.domain.MuscleGroupEntity;
 import com.pelsmasher.domain.MuscleKey;
 import com.pelsmasher.domain.TrainingOptionEntity;
 import com.pelsmasher.repository.ExerciseRepository;
+import com.pelsmasher.repository.LoggedSetRepository;
 import com.pelsmasher.repository.MuscleGroupRepository;
 import com.pelsmasher.repository.TrainingOptionRepository;
 import com.pelsmasher.repository.WorkoutSessionRepository;
+import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -29,29 +35,54 @@ public class CatalogService {
     private final TrainingOptionRepository trainingOptions;
     private final WorkoutSessionRepository workoutSessions;
     private final LocalUserService localUserService;
+    private final LoggedSetRepository loggedSets;
 
     public CatalogService(
         MuscleGroupRepository muscleGroups,
         ExerciseRepository exercises,
         TrainingOptionRepository trainingOptions,
         WorkoutSessionRepository workoutSessions,
-        LocalUserService localUserService
+        LocalUserService localUserService,
+        LoggedSetRepository loggedSets
     ) {
         this.muscleGroups = muscleGroups;
         this.exercises = exercises;
         this.trainingOptions = trainingOptions;
         this.workoutSessions = workoutSessions;
         this.localUserService = localUserService;
+        this.loggedSets = loggedSets;
     }
 
     @Transactional(readOnly = true)
     public List<ExerciseResponse> listExercises() {
         String userId = localUserService.ensureLocalUser().getId();
 
+        Map<String, List<LoggedSetEntity>> latestSets = loggedSets
+            .findLatestPerExercise(userId, Instant.parse("9999-01-01T00:00:00Z"))
+            .stream()
+            .collect(Collectors.groupingBy(LoggedSetEntity::getExerciseId));
+
         return exercises.findByUserIdAndArchivedFalseOrderByNormalizedNameAsc(userId)
             .stream()
-            .map(exercise -> new ExerciseResponse(exercise.getId(), exercise.getName(), null))
+            .map(exercise -> new ExerciseResponse(
+                exercise.getId(),
+                exercise.getName(),
+                null,
+                toLastPerformance(latestSets.get(exercise.getId()))
+            ))
             .toList();
+    }
+
+    private static LastPerformanceResponse toLastPerformance(List<LoggedSetEntity> sets) {
+        if (sets == null) {
+            return null;
+        }
+
+        return new LastPerformanceResponse(
+            sets.get(0).getWorkoutSession().getTrainingOptionName(),
+            sets.get(0).getWorkoutSession().getCompletedAt(),
+            sets.stream().map(WorkoutSessionService::toLoggedSetResponse).toList()
+        );
     }
 
     @Transactional

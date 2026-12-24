@@ -79,6 +79,10 @@ public class LoggedSetEntity {
         return id;
     }
 
+    public WorkoutSessionEntity getWorkoutSession() {
+        return workoutSession;
+    }
+
     public String getExerciseId() {
         return exerciseId;
     }

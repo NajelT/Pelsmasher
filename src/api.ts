@@ -28,6 +28,13 @@ export type ApiExercise = {
   id: string;
   name: string;
   supersetGroup?: number | null;
+  lastPerformance?: ApiLastPerformance | null;
+};
+
+export type ApiLastPerformance = {
+  completedAt: string;
+  sets: ApiLoggedSet[];
+  workoutSetName: string;
 };
 
 export type ApiTrainingOption = {

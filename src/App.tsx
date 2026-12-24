@@ -107,6 +107,8 @@ type LoggedExerciseSet = {
   weight: number;
   reps: number;
   performedAt: string;
+  // Set on "previous" sets only: which workout they come from.
+  source?: string;
 };
 
 export type CompletedWorkoutPayload = {
@@ -2030,6 +2032,45 @@ export function buildTrendBuckets(
   return buckets;
 }
 
+// "Previous" follows the exercise: its latest sets from any training option.
+// Exercises the list does not cover keep the sets of this option's last session.
+export function buildBaselineSets(
+  workoutSet: WorkoutSet,
+  knownExercises: ApiExercise[],
+  optionSession: ApiWorkoutSession | undefined
+): Record<string, LoggedExerciseSet[]> {
+  const baselineSets = buildBaselineSetsFromSession(workoutSet, optionSession);
+
+  for (const exercise of workoutSet.exercises) {
+    const last = knownExercises.find((known) => known.id === exercise.id)?.lastPerformance;
+    if (!last) continue;
+
+    const date = new Date(last.completedAt).toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "short"
+    });
+    baselineSets[exercise.id] = last.sets.map((set) => ({
+      exerciseId: exercise.id,
+      exerciseName: exercise.name,
+      id: `baseline-${set.id}`,
+      performedAt: set.performedAt,
+      reps: set.reps,
+      source: `${last.workoutSetName} · ${date}`,
+      weight: set.weight
+    }));
+  }
+
+  return baselineSets;
+}
+
+export function formatLastResult(exercise: ApiExercise | undefined) {
+  const sets = exercise?.lastPerformance?.sets ?? [];
+  if (sets.length === 0) return "";
+
+  const best = sets.reduce((top, set) => (set.weight > top.weight ? set : top));
+  return `${best.weight} × ${best.reps}`;
+}
+
 function App() {
   const [restoredWorkout] = useState(readActiveWorkoutDraft);
   const [activeWorkoutSnapshot, setActiveWorkoutSnapshot] =
@@ -2171,6 +2212,12 @@ function App() {
       // Suggestions are a convenience; typing a name by hand still works.
     }
   }
+
+  useEffect(() => {
+    if (!authUser || apiStatus !== "online") return;
+
+    void loadKnownExercises();
+  }, [apiStatus, authUser]);
 
   function openSettings() {
     setSettingsExerciseName("");
@@ -2580,6 +2627,7 @@ function App() {
     removePendingWorkout(normalizedWorkout.id);
     await refreshWorkoutSetsForGroup(normalizedWorkout.muscleGroupId);
     await refreshTrainingOptionHistory(normalizedWorkout.workoutSetId);
+    await loadKnownExercises();
 
     return response;
   }
@@ -3044,7 +3092,7 @@ function App() {
     setCountdownStep(3);
     setStartedWorkoutSetId(workoutSetId);
     setWorkoutBaselineSets(
-      workoutSet ? buildBaselineSetsFromSession(workoutSet, baseSession) : {}
+      workoutSet ? buildBaselineSets(workoutSet, knownExercises, baseSession) : {}
     );
     setFinishedExerciseIds([]);
     setRestEndsAt(null);
@@ -3112,8 +3160,19 @@ function App() {
     const completedWorkout = buildCompletedWorkoutPayload();
 
     if (completedWorkout) {
+      // The same "previous" sets the workout showed, shaped like a past session.
+      const previousSets = Object.values(workoutBaselineSets)
+        .flat()
+        .map((set, index) => ({
+          ...set,
+          exerciseName: set.exerciseName ?? "",
+          setNumber: index + 1,
+          volume: set.weight * set.reps
+        }));
       const previousSession =
-        trainingOptionHistoryById[completedWorkout.workoutSetId]?.[0];
+        previousSets.length > 0
+          ? ({ sets: previousSets, totalSets: previousSets.length } as ApiWorkoutSession)
+          : undefined;
       const analytics = activeWorkoutSet
         ? buildWorkoutAnalytics(completedWorkout, activeWorkoutSet, previousSession)
         : null;
@@ -3965,6 +4024,7 @@ function App() {
                 <div>
                   <span>Previous</span>
                   <strong>{previousSet ? formatSetResult(previousSet) : "No data"}</strong>
+                  {previousSet?.source ? <small>{previousSet.source}</small> : null}
                 </div>
               </div>
 
@@ -4553,6 +4613,11 @@ function App() {
                             onClick={() => handleAddExistingExercise(exercise.name)}
                           >
                             {exercise.name}
+                            {formatLastResult(exercise) ? (
+                              <em className="exercise-last-result">
+                                {formatLastResult(exercise)}
+                              </em>
+                            ) : null}
                           </button>
                         ))}
                       </div>
@@ -4591,6 +4656,19 @@ function App() {
                           >
                             {groupLetter ? <b>{groupLetter}</b> : null}
                             {exercise.name}
+                            {(() => {
+                              const result = formatLastResult(
+                                knownExercises.find(
+                                  (known) =>
+                                    known.name.trim().toLowerCase() ===
+                                    exercise.name.trim().toLowerCase()
+                                )
+                              );
+
+                              return result ? (
+                                <em className="exercise-last-result">{result}</em>
+                              ) : null;
+                            })()}
                           </button>
                           {exercise.supersetGroup ? (
                             <button

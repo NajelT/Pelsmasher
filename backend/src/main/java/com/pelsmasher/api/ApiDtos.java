@@ -71,7 +71,19 @@ public final class ApiDtos {
     public record ExerciseResponse(
         String id,
         String name,
-        Integer supersetGroup
+        Integer supersetGroup,
+        LastPerformanceResponse lastPerformance
+    ) {
+        public ExerciseResponse(String id, String name, Integer supersetGroup) {
+            this(id, name, supersetGroup, null);
+        }
+    }
+
+    /** The sets from the latest workout that included the exercise, whichever training option it was. */
+    public record LastPerformanceResponse(
+        String workoutSetName,
+        Instant completedAt,
+        List<LoggedSetResponse> sets
     ) {
     }
 

@@ -21,6 +21,8 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
+import java.util.stream.Collectors;
+import java.util.Map;
 import java.util.Objects;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -54,9 +56,10 @@ public class WorkoutSessionService {
         TrainingOptionEntity trainingOption = trainingOptions.findById(request.workoutSetId())
             .filter(option -> userId.equals(option.getUserId()))
             .orElseThrow(() -> new NotFoundException("Training option not found: " + request.workoutSetId()));
-        WorkoutSessionEntity previousSession = workoutSessions
-            .findFirstByUserIdAndTrainingOptionIdOrderByCompletedAtDesc(userId, trainingOption.getId())
-            .orElse(null);
+        Map<String, List<LoggedSetEntity>> previousSetsByExercise = loggedSets
+            .findLatestPerExercise(userId, request.completedAt())
+            .stream()
+            .collect(Collectors.groupingBy(LoggedSetEntity::getExerciseId));
 
         WorkoutSessionEntity session = new WorkoutSessionEntity(
             request.id(),
@@ -97,7 +100,7 @@ public class WorkoutSessionService {
 
         return new CompleteWorkoutResponse(
             sessionResponse,
-            buildAnalytics(savedSession, trainingOption, previousSession)
+            buildAnalytics(savedSession, trainingOption, previousSetsByExercise)
         );
     }
 
@@ -123,9 +126,15 @@ public class WorkoutSessionService {
 
     @Transactional(readOnly = true)
     public List<LoggedSetResponse> listExerciseHistory(String exerciseId) {
+        String userId = localUserService.ensureLocalUser().getId();
+
+        exercises.findById(exerciseId)
+            .filter(exercise -> userId.equals(exercise.getUserId()))
+            .orElseThrow(() -> new NotFoundException("Exercise not found: " + exerciseId));
+
         return loggedSets.findTop20ByExerciseIdOrderByPerformedAtDesc(exerciseId)
             .stream()
-            .map(this::toLoggedSetResponse)
+            .map(WorkoutSessionService::toLoggedSetResponse)
             .toList();
     }
 
@@ -133,7 +142,7 @@ public class WorkoutSessionService {
         List<LoggedSetResponse> setResponses = session.getLoggedSets()
             .stream()
             .sorted(Comparator.comparing(LoggedSetEntity::getPerformedAt))
-            .map(this::toLoggedSetResponse)
+            .map(WorkoutSessionService::toLoggedSetResponse)
             .toList();
 
         return new WorkoutSessionResponse(
@@ -166,12 +175,16 @@ public class WorkoutSessionService {
     private WorkoutAnalyticsResponse buildAnalytics(
         WorkoutSessionEntity currentSession,
         TrainingOptionEntity trainingOption,
-        WorkoutSessionEntity previousSession
+        Map<String, List<LoggedSetEntity>> previousSetsByExercise
     ) {
+        List<LoggedSetEntity> allPreviousSets = trainingOption.getExercises()
+            .stream()
+            .map(optionExercise -> optionExercise.getExercise().getId())
+            .distinct()
+            .flatMap(exerciseId -> previousSetsByExercise.getOrDefault(exerciseId, List.of()).stream())
+            .toList();
         BigDecimal currentVolume = sessionVolume(currentSession);
-        BigDecimal previousVolume = previousSession == null
-            ? BigDecimal.ZERO
-            : sessionVolume(previousSession);
+        BigDecimal previousVolume = setVolume(allPreviousSets);
         BigDecimal diff = currentVolume.subtract(previousVolume);
         List<WorkoutAnalyticsExerciseResponse> exercises = trainingOption.getExercises()
             .stream()
@@ -179,9 +192,8 @@ public class WorkoutSessionService {
                 String exerciseId = optionExercise.getExercise().getId();
                 String exerciseName = optionExercise.getExercise().getName();
                 List<LoggedSetEntity> currentSets = exerciseSets(currentSession, exerciseId, exerciseName);
-                List<LoggedSetEntity> previousSets = previousSession == null
-                    ? List.of()
-                    : exerciseSets(previousSession, exerciseId, exerciseName);
+                List<LoggedSetEntity> previousSets =
+                    previousSetsByExercise.getOrDefault(exerciseId, List.of());
                 BigDecimal currentExerciseVolume = setVolume(currentSets);
                 BigDecimal previousExerciseVolume = setVolume(previousSets);
 
@@ -203,21 +215,21 @@ public class WorkoutSessionService {
             currentSession.getCompletedAt(),
             currentSession.getDurationSeconds(),
             currentSession.getTotalSets(),
-            previousSession == null ? 0 : previousSession.getTotalSets(),
+            allPreviousSets.size(),
             currentVolume,
             previousVolume,
             diff,
-            buildVerdict(previousSession, diff, exercises),
+            buildVerdict(!allPreviousSets.isEmpty(), diff, exercises),
             exercises
         );
     }
 
     private static String buildVerdict(
-        WorkoutSessionEntity previousSession,
+        boolean hasPrevious,
         BigDecimal diff,
         List<WorkoutAnalyticsExerciseResponse> exercises
     ) {
-        if (previousSession == null) {
+        if (!hasPrevious) {
             return "First saved workout for this option. This is now your baseline.";
         }
 
@@ -289,7 +301,7 @@ public class WorkoutSessionService {
         return value == null ? "" : value.trim().toLowerCase().replaceAll("\\s+", " ");
     }
 
-    private LoggedSetResponse toLoggedSetResponse(LoggedSetEntity set) {
+    static LoggedSetResponse toLoggedSetResponse(LoggedSetEntity set) {
         return new LoggedSetResponse(
             set.getId(),
             set.getExerciseId(),

@@ -1,0 +1,124 @@
+package com.pelsmasher.api;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jayway.jsonpath.JsonPath;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+class ExerciseHistoryTests {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @Test
+    void historyFollowsTheExerciseIntoAnotherTrainingOption() throws Exception {
+        String token = register();
+        String group = JsonPath.read(getJson(token, "/api/muscle-groups"), "$[0].id");
+        String optionA = createOption(token, group, "Week A", "Paused Bench", "Never Done");
+        String optionB = createOption(token, group, "Week B", "Paused Bench");
+        String exercise = JsonPath.read(optionA, "$.exercises[0].id");
+
+        complete(token, group, optionA, exercise, 70, "2026-01-01T10:00:00Z");
+        complete(token, group, optionA, exercise, 80, "2026-01-08T10:00:00Z");
+
+        String list = getJson(token, "/api/exercises");
+        List<Double> weights = JsonPath.read(list, "$[?(@.name=='Paused Bench')].lastPerformance.sets[0].weight");
+        List<String> sources = JsonPath.read(list, "$[?(@.name=='Paused Bench')].lastPerformance.workoutSetName");
+        List<Object> neverDone = JsonPath.read(list, "$[?(@.name=='Never Done')].lastPerformance");
+        assertThat(weights).containsExactly(80.0);
+        assertThat(sources).containsExactly("Week A");
+        assertThat(neverDone).containsExactly((Object) null);
+
+        String result = complete(token, group, optionB, exercise, 85, "2026-01-15T10:00:00Z");
+        assertThat(JsonPath.<Double>read(result, "$.analytics.exercises[0].previousBestWeight")).isEqualTo(80.0);
+        assertThat(JsonPath.<Double>read(result, "$.analytics.diff")).isEqualTo(40.0);
+
+        List<String> latest = JsonPath.read(
+            getJson(token, "/api/exercises"), "$[?(@.name=='Paused Bench')].lastPerformance.workoutSetName");
+        assertThat(latest).containsExactly("Week B");
+    }
+
+    @Test
+    void anotherUsersExerciseHistoryIsNotReadable() throws Exception {
+        String owner = register();
+        String stranger = register();
+        String exercise = JsonPath.read(getJson(owner, "/api/exercises"), "$[0].id");
+
+        mockMvc.perform(get("/api/exercises/" + exercise + "/history").header("Authorization", "Bearer " + owner))
+            .andExpect(status().isOk());
+        mockMvc.perform(get("/api/exercises/" + exercise + "/history").header("Authorization", "Bearer " + stranger))
+            .andExpect(status().isNotFound());
+    }
+
+    private String register() throws Exception {
+        String unique = UUID.randomUUID().toString().substring(0, 8);
+        return JsonPath.read(postJson(null, "/api/auth/register", Map.of(
+            "username", "u" + unique,
+            "email", unique + "@example.test",
+            "password", "test-password-1",
+            "repeatPassword", "test-password-1"
+        )), "$.token");
+    }
+
+    private String createOption(String token, String group, String name, String... exercises) throws Exception {
+        return postJson(token, "/api/training-options", Map.of(
+            "muscleGroupId", group,
+            "name", name,
+            "exercises", java.util.Arrays.stream(exercises).map(exercise -> Map.of("name", exercise)).toList()
+        ));
+    }
+
+    private String complete(String token, String group, String option, String exercise, int weight, String at)
+        throws Exception {
+        String name = JsonPath.read(option, "$.name");
+        return postJson(token, "/api/workout-sessions", Map.of(
+            "muscleGroupId", group,
+            "workoutSetId", JsonPath.<String>read(option, "$.id"),
+            "workoutSetName", name,
+            "startedAt", at,
+            "completedAt", at,
+            "durationSeconds", 60,
+            "totalSets", 1,
+            "exerciseResults", List.of(Map.of(
+                "exerciseId", exercise,
+                "exerciseName", "Paused Bench",
+                "sets", List.of(Map.of("exerciseId", exercise, "weight", weight, "reps", 8, "performedAt", at))
+            ))
+        ));
+    }
+
+    private String getJson(String token, String path) throws Exception {
+        return mockMvc.perform(get(path).header("Authorization", "Bearer " + token))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentAsString();
+    }
+
+    private String postJson(String token, String path, Object body) throws Exception {
+        var request = post(path)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(objectMapper.writeValueAsString(body));
+        if (token != null) {
+            request.header("Authorization", "Bearer " + token);
+        }
+        return mockMvc.perform(request)
+            .andExpect(status().is2xxSuccessful())
+            .andReturn().getResponse().getContentAsString();
+    }
+}
