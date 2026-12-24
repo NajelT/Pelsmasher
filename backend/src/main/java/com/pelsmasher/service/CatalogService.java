@@ -58,10 +58,8 @@ public class CatalogService {
     public List<ExerciseResponse> listExercises() {
         String userId = localUserService.ensureLocalUser().getId();
 
-        Map<String, List<LoggedSetEntity>> latestSets = loggedSets
-            .findLatestPerExercise(userId, Instant.parse("9999-01-01T00:00:00Z"))
-            .stream()
-            .collect(Collectors.groupingBy(LoggedSetEntity::getExerciseId));
+        Map<String, List<LoggedSetEntity>> heavySets = latestSets(userId, false);
+        Map<String, List<LoggedSetEntity>> lightSets = latestSets(userId, true);
 
         Map<String, List<String>> muscleGroupIds = Stream
             .concat(
@@ -81,10 +79,18 @@ public class CatalogService {
                 exercise.getId(),
                 exercise.getName(),
                 null,
-                toLastPerformance(latestSets.get(exercise.getId())),
+                toLastPerformance(heavySets.get(exercise.getId())),
+                toLastPerformance(lightSets.get(exercise.getId())),
                 muscleGroupIds.getOrDefault(exercise.getId(), List.of())
             ))
             .toList();
+    }
+
+    private Map<String, List<LoggedSetEntity>> latestSets(String userId, boolean light) {
+        return loggedSets
+            .findLatestPerExercise(userId, Instant.parse("9999-01-01T00:00:00Z"), light)
+            .stream()
+            .collect(Collectors.groupingBy(LoggedSetEntity::getExerciseId));
     }
 
     private static LastPerformanceResponse toLastPerformance(List<LoggedSetEntity> sets) {
@@ -183,6 +189,7 @@ public class CatalogService {
             request.name().trim(),
             false
         );
+        option.setLight(Boolean.TRUE.equals(request.light()));
         option.replaceExercises(resolveExercises(userId, request.exercises()));
 
         return toTrainingOptionResponse(trainingOptions.save(option));
@@ -194,6 +201,9 @@ public class CatalogService {
 
         if (hasText(request.name())) {
             option.rename(request.name().trim());
+        }
+        if (request.light() != null) {
+            option.setLight(request.light());
         }
         if (request.exercises() != null) {
             option.replaceExercises(resolveExercises(option.getUserId(), request.exercises()));
@@ -267,7 +277,8 @@ public class CatalogService {
             option.getName(),
             exerciseResponses,
             option.isDefaultOption(),
-            workoutSessions.countByUserIdAndTrainingOptionId(option.getUserId(), option.getId())
+            workoutSessions.countByUserIdAndTrainingOptionId(option.getUserId(), option.getId()),
+            option.isLight()
         );
     }
 

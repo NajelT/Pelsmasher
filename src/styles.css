@@ -3438,3 +3438,27 @@ h1 {
 .option-dialog .exercise-suggestions button.has-history {
   border-color: rgba(199, 255, 53, 0.55);
 }
+
+.option-dialog .load-kind {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.option-dialog .load-kind button {
+  width: auto;
+  min-height: 0;
+  height: 34px;
+  border: 1px solid var(--stroke-strong);
+  border-radius: 999px;
+  background: none;
+  box-shadow: none;
+  color: var(--muted);
+  font: 600 12px var(--font-ui);
+}
+
+.option-dialog .load-kind button[aria-pressed="true"] {
+  border-color: var(--acid);
+  background: rgba(199, 255, 53, 0.12);
+  color: var(--acid);
+}

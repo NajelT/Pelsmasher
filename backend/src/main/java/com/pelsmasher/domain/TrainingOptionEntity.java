@@ -47,6 +47,9 @@ public class TrainingOptionEntity {
     @Column(nullable = false)
     private boolean archived;
 
+    @Column(nullable = false)
+    private boolean light;
+
     @OneToMany(mappedBy = "trainingOption", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     @OrderBy("position ASC")
     private List<TrainingOptionExerciseEntity> exercises = new ArrayList<>();
@@ -128,6 +131,14 @@ public class TrainingOptionEntity {
 
     public Instant getUpdatedAt() {
         return updatedAt;
+    }
+
+    public boolean isLight() {
+        return light;
+    }
+
+    public void setLight(boolean light) {
+        this.light = light;
     }
 
     public void rename(String name) {

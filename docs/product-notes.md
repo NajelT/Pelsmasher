@@ -106,6 +106,8 @@ Analytics should be based on individual exercises, not only on training options.
 
 This means a user can create a new training option without losing historical progress. If an exercise appears in multiple training options, its strength history should follow the exercise itself.
 
+A training option is heavy (default) or light. "Previous" and the results compare an exercise with its latest sets of the same kind, so a light week does not replace heavy numbers. Each finished workout keeps the kind it had.
+
 The data model separates:
 
 - training option templates;

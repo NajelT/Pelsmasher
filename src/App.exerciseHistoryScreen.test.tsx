@@ -32,7 +32,7 @@ test("a new option shows the sets logged in another one as Previous", async () =
     "/exercises": [
       {
         id: "bench",
-        lastPerformance: {
+        lastHeavy: {
           completedAt: "2026-12-18T10:00:00Z",
           sets: [lastSet],
           workoutSetName: "Week A"
@@ -89,7 +89,7 @@ test("fills Previous for a workout that was started without it", async () => {
   const exercises = [
     {
       id: "bench",
-      lastPerformance: {
+      lastHeavy: {
         completedAt: "2026-12-18T10:00:00Z",
         sets: [{ id: "s1", performedAt: "2026-12-18T10:00:00Z", reps: 8, weight: 82.5 }],
         workoutSetName: "Week A"

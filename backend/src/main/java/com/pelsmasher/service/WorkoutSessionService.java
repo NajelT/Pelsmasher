@@ -56,8 +56,10 @@ public class WorkoutSessionService {
         TrainingOptionEntity trainingOption = trainingOptions.findById(request.workoutSetId())
             .filter(option -> userId.equals(option.getUserId()))
             .orElseThrow(() -> new NotFoundException("Training option not found: " + request.workoutSetId()));
+        // The phone says which kind the workout was: the option may have changed while it waited to sync.
+        boolean light = request.light() == null ? trainingOption.isLight() : request.light();
         Map<String, List<LoggedSetEntity>> previousSetsByExercise = loggedSets
-            .findLatestPerExercise(userId, request.completedAt())
+            .findLatestPerExercise(userId, request.completedAt(), light)
             .stream()
             .collect(Collectors.groupingBy(LoggedSetEntity::getExerciseId));
 
@@ -72,6 +74,7 @@ public class WorkoutSessionService {
             request.durationSeconds(),
             request.totalSets()
         );
+        session.setLight(light);
 
         for (ExerciseResultRequest exerciseResult : safeList(request.exerciseResults())) {
             int setNumber = 1;
@@ -155,7 +158,8 @@ public class WorkoutSessionService {
             session.getDurationSeconds(),
             session.getTotalSets(),
             sessionVolume(session),
-            setResponses
+            setResponses,
+            session.isLight()
         );
     }
 

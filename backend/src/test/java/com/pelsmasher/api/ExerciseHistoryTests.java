@@ -40,9 +40,9 @@ class ExerciseHistoryTests {
         complete(token, group, optionA, exercise, 80, "2026-01-08T10:00:00Z");
 
         String list = getJson(token, "/api/exercises");
-        List<Double> weights = JsonPath.read(list, "$[?(@.name=='Paused Bench')].lastPerformance.sets[0].weight");
-        List<String> sources = JsonPath.read(list, "$[?(@.name=='Paused Bench')].lastPerformance.workoutSetName");
-        List<Object> neverDone = JsonPath.read(list, "$[?(@.name=='Never Done')].lastPerformance");
+        List<Double> weights = JsonPath.read(list, "$[?(@.name=='Paused Bench')].lastHeavy.sets[0].weight");
+        List<String> sources = JsonPath.read(list, "$[?(@.name=='Paused Bench')].lastHeavy.workoutSetName");
+        List<Object> neverDone = JsonPath.read(list, "$[?(@.name=='Never Done')].lastHeavy");
         assertThat(weights).containsExactly(80.0);
         assertThat(sources).containsExactly("Week A");
         assertThat(neverDone).containsExactly((Object) null);
@@ -52,7 +52,7 @@ class ExerciseHistoryTests {
         assertThat(JsonPath.<Double>read(result, "$.analytics.diff")).isEqualTo(40.0);
 
         List<String> latest = JsonPath.read(
-            getJson(token, "/api/exercises"), "$[?(@.name=='Paused Bench')].lastPerformance.workoutSetName");
+            getJson(token, "/api/exercises"), "$[?(@.name=='Paused Bench')].lastHeavy.workoutSetName");
         assertThat(latest).containsExactly("Week B");
     }
 
@@ -73,6 +73,43 @@ class ExerciseHistoryTests {
         List<List<String>> groups = JsonPath.read(
             getJson(token, "/api/exercises"), "$[?(@.name=='Paused Bench')].muscleGroupIds");
         assertThat(groups).containsExactly(List.of(group));
+    }
+
+    @Test
+    void heavyAndLightDaysAreComparedSeparately() throws Exception {
+        String token = register();
+        String group = JsonPath.read(getJson(token, "/api/muscle-groups"), "$[0].id");
+        String heavy = createOption(token, group, "Heavy", "Paused Bench");
+        String light = createOption(token, group, "Light", "Paused Bench");
+        String lightId = JsonPath.read(light, "$.id");
+        String exercise = JsonPath.read(heavy, "$.exercises[0].id");
+        setLight(token, lightId, true);
+        light = heavy.replace(JsonPath.<String>read(heavy, "$.id"), lightId);
+
+        complete(token, group, heavy, exercise, 100, "2026-01-01T10:00:00Z");
+        String firstLight = complete(token, group, light, exercise, 70, "2026-01-08T10:00:00Z");
+        assertThat(JsonPath.<Integer>read(firstLight, "$.analytics.previousSets")).isZero();
+
+        String list = getJson(token, "/api/exercises");
+        assertThat(JsonPath.<List<Double>>read(list, "$[?(@.name=='Paused Bench')].lastHeavy.sets[0].weight"))
+            .containsExactly(100.0);
+        assertThat(JsonPath.<List<Double>>read(list, "$[?(@.name=='Paused Bench')].lastLight.sets[0].weight"))
+            .containsExactly(70.0);
+
+        String nextHeavy = complete(token, group, heavy, exercise, 105, "2026-01-15T10:00:00Z");
+        assertThat(JsonPath.<Double>read(nextHeavy, "$.analytics.exercises[0].previousBestWeight")).isEqualTo(100.0);
+
+        setLight(token, lightId, false);
+        String history = getJson(token, "/api/training-options/" + lightId + "/history");
+        assertThat(JsonPath.<Boolean>read(history, "$[0].light")).isTrue();
+    }
+
+    private void setLight(String token, String optionId, boolean light) throws Exception {
+        mockMvc.perform(patch("/api/training-options/" + optionId)
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("light", light))))
+            .andExpect(status().isOk());
     }
 
     @Test

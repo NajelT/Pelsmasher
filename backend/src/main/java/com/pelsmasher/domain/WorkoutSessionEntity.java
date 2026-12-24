@@ -58,6 +58,9 @@ public class WorkoutSessionEntity {
     @Column(nullable = false)
     private int totalSets;
 
+    @Column(nullable = false)
+    private boolean light;
+
     @OneToMany(mappedBy = "workoutSession", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     private List<LoggedSetEntity> loggedSets = new ArrayList<>();
 
@@ -148,6 +151,14 @@ public class WorkoutSessionEntity {
 
     public List<LoggedSetEntity> getLoggedSets() {
         return loggedSets;
+    }
+
+    public boolean isLight() {
+        return light;
+    }
+
+    public void setLight(boolean light) {
+        this.light = light;
     }
 
     public void addLoggedSet(LoggedSetEntity loggedSet) {

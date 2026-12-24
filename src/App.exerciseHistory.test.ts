@@ -16,13 +16,13 @@ const known = [
   {
     id: "bench",
     name: "Bench Press",
-    lastPerformance: {
+    lastHeavy: {
       completedAt: "2026-12-18T10:00:00.000Z",
       sets: [set("a", 70), set("b", 80)],
       workoutSetName: "Heavy Press"
     }
   },
-  { id: "new", name: "Never Done", lastPerformance: null }
+  { id: "new", name: "Never Done", lastHeavy: null }
 ];
 
 const newOption = {
@@ -50,5 +50,29 @@ describe("exercise history", () => {
     expect(hasHistory(known[0])).toBe(true);
     expect(hasHistory(known[1])).toBe(false);
     expect(hasHistory(undefined)).toBe(false);
+  });
+
+  test("a light day takes light sets, a heavy day keeps heavy ones", () => {
+    const both = [
+      {
+        ...known[0],
+        lastLight: {
+          completedAt: "2026-12-20T10:00:00.000Z",
+          sets: [set("c", 50)],
+          workoutSetName: "Easy"
+        }
+      }
+    ];
+    const light = { ...newOption, light: true };
+
+    expect(buildBaselineSets(newOption, both, undefined).bench[1].weight).toBe(80);
+    expect(buildBaselineSets(light, both, undefined).bench[0].weight).toBe(50);
+  });
+
+  test("with nothing of the same kind the other one is shown and marked", () => {
+    const baseline = buildBaselineSets({ ...newOption, light: true }, known, undefined);
+
+    expect(baseline.bench[0].source).toBe("Heavy · Heavy Press · 18 Dec");
+    expect(baseline.bench[0].otherKind).toBe(true);
   });
 });

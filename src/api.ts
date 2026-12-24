@@ -28,7 +28,8 @@ export type ApiExercise = {
   id: string;
   name: string;
   supersetGroup?: number | null;
-  lastPerformance?: ApiLastPerformance | null;
+  lastHeavy?: ApiLastPerformance | null;
+  lastLight?: ApiLastPerformance | null;
   muscleGroupIds?: string[];
 };
 
@@ -43,6 +44,7 @@ export type ApiTrainingOption = {
   defaultOption: boolean;
   exercises: ApiExercise[];
   id: string;
+  light?: boolean;
   muscleGroupId: string;
   name: string;
 };
@@ -62,6 +64,7 @@ export type ApiWorkoutSession = {
   completedAt: string;
   durationSeconds: number;
   id: string;
+  light?: boolean;
   muscleGroupId: string;
   sets: ApiLoggedSet[];
   startedAt: string;

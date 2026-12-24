@@ -72,11 +72,12 @@ public final class ApiDtos {
         String id,
         String name,
         Integer supersetGroup,
-        LastPerformanceResponse lastPerformance,
+        LastPerformanceResponse lastHeavy,
+        LastPerformanceResponse lastLight,
         List<String> muscleGroupIds
     ) {
         public ExerciseResponse(String id, String name, Integer supersetGroup) {
-            this(id, name, supersetGroup, null, List.of());
+            this(id, name, supersetGroup, null, null, List.of());
         }
     }
 
@@ -94,7 +95,8 @@ public final class ApiDtos {
         String name,
         List<ExerciseResponse> exercises,
         boolean defaultOption,
-        int completedSessions
+        int completedSessions,
+        boolean light
     ) {
     }
 
@@ -112,13 +114,15 @@ public final class ApiDtos {
     public record CreateTrainingOptionRequest(
         @NotBlank String muscleGroupId,
         @NotBlank String name,
-        @Valid @NotEmpty List<ExerciseInput> exercises
+        @Valid @NotEmpty List<ExerciseInput> exercises,
+        Boolean light
     ) {
     }
 
     public record UpdateTrainingOptionRequest(
         String name,
-        @Valid List<ExerciseInput> exercises
+        @Valid List<ExerciseInput> exercises,
+        Boolean light
     ) {
     }
 
@@ -148,7 +152,8 @@ public final class ApiDtos {
         @NotNull Instant completedAt,
         @PositiveOrZero int durationSeconds,
         @PositiveOrZero int totalSets,
-        @Valid List<ExerciseResultRequest> exerciseResults
+        @Valid List<ExerciseResultRequest> exerciseResults,
+        Boolean light
     ) {
     }
 
@@ -174,7 +179,8 @@ public final class ApiDtos {
         int durationSeconds,
         int totalSets,
         BigDecimal totalVolume,
-        List<LoggedSetResponse> sets
+        List<LoggedSetResponse> sets,
+        boolean light
     ) {
     }
 

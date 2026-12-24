@@ -98,6 +98,8 @@ export type WorkoutSet = {
   completedSessions?: number;
   isDefault?: boolean;
   archived?: boolean;
+  // A light training day; "Previous" is kept apart from heavy days.
+  light?: boolean;
 };
 
 type LoggedExerciseSet = {
@@ -109,6 +111,8 @@ type LoggedExerciseSet = {
   performedAt: string;
   // Set on "previous" sets only: which workout they come from.
   source?: string;
+  // "Previous" borrowed from the other kind of day; not used for comparison.
+  otherKind?: boolean;
 };
 
 export type CompletedWorkoutPayload = {
@@ -120,6 +124,7 @@ export type CompletedWorkoutPayload = {
     sets: LoggedExerciseSet[];
   }>;
   id: string;
+  light?: boolean;
   muscleGroupId: string;
   startedAt: string;
   totalSets: number;
@@ -294,6 +299,7 @@ function mapApiTrainingOption(option: ApiTrainingOption): WorkoutSet {
     history: [],
     id: option.id,
     isDefault: option.defaultOption,
+    light: option.light ?? false,
     muscleGroupId: option.muscleGroupId,
     name: option.name
   };
@@ -438,7 +444,8 @@ function readCustomWorkoutSets() {
         exercises: normalizeExercises(set.exercises, set.id),
         history: set.history ?? [],
         isDefault: set.isDefault,
-        archived: set.archived
+        archived: set.archived,
+        light: set.light
       }));
   } catch {
     return [];
@@ -2036,30 +2043,39 @@ export function buildTrendBuckets(
   return buckets;
 }
 
-// "Previous" follows the exercise: its latest sets from any training option.
-// Exercises the list does not cover keep the sets of this option's last session.
+// "Previous" follows the exercise: its latest sets from any training option of
+// the same kind (heavy or light). With none, the other kind is shown and marked.
 export function buildBaselineSets(
   workoutSet: WorkoutSet,
   knownExercises: ApiExercise[],
   optionSession: ApiWorkoutSession | undefined
 ): Record<string, LoggedExerciseSet[]> {
-  const baselineSets = buildBaselineSetsFromSession(workoutSet, optionSession);
+  const light = Boolean(workoutSet.light);
+  const baselineSets = buildBaselineSetsFromSession(
+    workoutSet,
+    Boolean(optionSession?.light) === light ? optionSession : undefined
+  );
 
   for (const exercise of workoutSet.exercises) {
-    const last = knownExercises.find((known) => known.id === exercise.id)?.lastPerformance;
+    const known = knownExercises.find((entry) => entry.id === exercise.id);
+    const sameKind = light ? known?.lastLight : known?.lastHeavy;
+    const otherKind = light ? known?.lastHeavy : known?.lastLight;
+    const last = sameKind ?? (baselineSets[exercise.id] ? undefined : otherKind);
     if (!last) continue;
 
     const date = new Date(last.completedAt).toLocaleDateString("en-GB", {
       day: "numeric",
       month: "short"
     });
+    const kind = sameKind ? "" : `${light ? "Heavy" : "Light"} · `;
     baselineSets[exercise.id] = last.sets.map((set) => ({
       exerciseId: exercise.id,
       exerciseName: exercise.name,
       id: `baseline-${set.id}`,
+      otherKind: !sameKind,
       performedAt: set.performedAt,
       reps: set.reps,
-      source: `${last.workoutSetName} · ${date}`,
+      source: `${kind}${last.workoutSetName} · ${date}`,
       weight: set.weight
     }));
   }
@@ -2068,7 +2084,7 @@ export function buildBaselineSets(
 }
 
 export function hasHistory(exercise: ApiExercise | undefined) {
-  return Boolean(exercise?.lastPerformance?.sets.length);
+  return Boolean(exercise?.lastHeavy?.sets.length || exercise?.lastLight?.sets.length);
 }
 
 function HistoryMark() {
@@ -2127,6 +2143,7 @@ function App() {
   const [newWorkoutExercises, setNewWorkoutExercises] = useState<ExerciseDraft[]>([]);
   const [selectedDraftNames, setSelectedDraftNames] = useState<string[]>([]);
   const [isOptionDialogOpen, setIsOptionDialogOpen] = useState(false);
+  const [newWorkoutLight, setNewWorkoutLight] = useState(false);
   const [editingWorkoutSetId, setEditingWorkoutSetId] = useState<string | null>(
     null
   );
@@ -3060,6 +3077,7 @@ function App() {
     setNewWorkoutExercises([]);
     setSelectedDraftNames([]);
     setEditingWorkoutSetId(null);
+    setNewWorkoutLight(false);
   }
 
   function openCreateOptionDialog() {
@@ -3079,6 +3097,7 @@ function App() {
 
   function openEditOptionDialog(workoutSet: WorkoutSet) {
     setNewWorkoutSetName(workoutSet.name);
+    setNewWorkoutLight(Boolean(workoutSet.light));
     setNewExerciseName("");
     setNewWorkoutExercises(
       workoutSet.exercises.map((exercise) => ({
@@ -3106,7 +3125,9 @@ function App() {
     if (!selectedGroup) return;
     const workoutSet = workoutSets.find((set) => set.id === workoutSetId);
     const history = trainingOptionHistoryById[workoutSetId] ?? [];
-    const baseSession = history[0];
+    const baseSession = history.find(
+      (session) => Boolean(session.light) === Boolean(workoutSet?.light)
+    );
 
     setCountdownWorkoutGroupId(selectedGroup.id);
     setCountdownWorkoutSetId(workoutSetId);
@@ -3170,6 +3191,7 @@ function App() {
       ),
       exerciseResults,
       id: `completed-workout-${completedAtMs}`,
+      light: Boolean(activeWorkoutSet.light),
       muscleGroupId: activeWorkoutGroupId,
       startedAt: new Date(workoutStartedAt).toISOString(),
       totalSets,
@@ -3185,6 +3207,7 @@ function App() {
       // The same "previous" sets the workout showed, shaped like a past session.
       const previousSets = Object.values(workoutBaselineSets)
         .flat()
+        .filter((set) => !set.otherKind)
         .map((set, index) => ({
           ...set,
           exerciseName: set.exerciseName ?? "",
@@ -3228,7 +3251,11 @@ function App() {
   ) {
     const sessionIndex = history.findIndex((entry) => entry.id === session.id);
     const previousSession =
-      sessionIndex === -1 ? undefined : history[sessionIndex + 1];
+      sessionIndex === -1
+        ? undefined
+        : history
+            .slice(sessionIndex + 1)
+            .find((entry) => Boolean(entry.light) === Boolean(session.light));
     const completedWorkout = buildCompletedWorkoutPayloadFromSession(session);
 
     setWorkoutAnalytics(
@@ -3548,6 +3575,7 @@ function App() {
           name: exercise.name,
           supersetGroup: exercise.supersetGroup
         })),
+        light: newWorkoutLight,
         muscleGroupId: selectedGroup.id,
         name
       };
@@ -3559,6 +3587,7 @@ function App() {
               {
                 body: JSON.stringify({
                   exercises: payload.exercises,
+                  light: payload.light,
                   name: payload.name
                 }),
                 method: "PATCH"
@@ -3615,7 +3644,8 @@ function App() {
         supersetGroup: exerciseDrafts[index]?.supersetGroup ?? null
       })),
       history: existingEditedSet?.history ?? [],
-      isDefault: existingEditedSet?.isDefault
+      isDefault: existingEditedSet?.isDefault,
+      light: newWorkoutLight
     };
 
     upsertWorkoutSet(workoutSet);
@@ -4308,6 +4338,7 @@ function App() {
                       <span className="routine-meta">
                         <span>{workoutSet.isDefault ? "Default" : "Custom"}</span>
                         <span>{workoutSet.exercises.length} exercises</span>
+                        {workoutSet.light ? <span>Light</span> : null}
                         <span>
                           {workoutSet.completedSessions ?? workoutSet.history.length} sessions
                         </span>
@@ -4594,6 +4625,18 @@ function App() {
                   value={newWorkoutSetName}
                   onChange={(event) => setNewWorkoutSetName(event.target.value)}
                 />
+                <div className="load-kind" role="group" aria-label="Training load">
+                  {[false, true].map((light) => (
+                    <button
+                      key={String(light)}
+                      type="button"
+                      aria-pressed={newWorkoutLight === light}
+                      onClick={() => setNewWorkoutLight(light)}
+                    >
+                      {light ? "Light" : "Heavy"}
+                    </button>
+                  ))}
+                </div>
                 <div className="exercise-builder">
                   <input
                     aria-label="Exercise name"

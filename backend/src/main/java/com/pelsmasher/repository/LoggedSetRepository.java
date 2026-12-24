@@ -11,14 +11,19 @@ public interface LoggedSetRepository extends JpaRepository<LoggedSetEntity, Stri
 
     List<LoggedSetEntity> findTop20ByExerciseIdOrderByPerformedAtDesc(String exerciseId);
 
-    /** For every exercise of the user, its sets from the latest session completed before the cutoff. */
+    /** For every exercise of the user, its sets from the latest heavy or light session before the cutoff. */
     @Query("""
         select l from LoggedSetEntity l join fetch l.workoutSession s
-        where s.userId = :userId and s.completedAt = (
+        where s.userId = :userId and s.light = :light and s.completedAt = (
             select max(s2.completedAt) from LoggedSetEntity l2 join l2.workoutSession s2
-            where l2.exerciseId = l.exerciseId and s2.userId = :userId and s2.completedAt < :before
+            where l2.exerciseId = l.exerciseId and s2.userId = :userId and s2.light = :light
+                and s2.completedAt < :before
         )
         order by l.setNumber
         """)
-    List<LoggedSetEntity> findLatestPerExercise(@Param("userId") String userId, @Param("before") Instant before);
+    List<LoggedSetEntity> findLatestPerExercise(
+        @Param("userId") String userId,
+        @Param("before") Instant before,
+        @Param("light") boolean light
+    );
 }
