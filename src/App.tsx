@@ -176,6 +176,8 @@ const archivedWorkoutSetsStorageKey = "pelsmasher.archivedWorkoutSets";
 const lastCompletedWorkoutStorageKey = "pelsmasher.lastCompletedWorkout";
 const syncedCompletedWorkoutsStorageKey = "pelsmasher.syncedCompletedWorkouts";
 const authUserStorageKey = "pelsmasher.authUser";
+const activeWorkoutStorageKey = "pelsmasher.activeWorkout";
+const pendingWorkoutsStorageKey = "pelsmasher.pendingWorkouts";
 const legacyCustomGroupsStorageKey = "pelmeshek.customMuscleGroups";
 
 type ApiStatus = "loading" | "online" | "offline";
@@ -1092,6 +1094,74 @@ function readSyncedCompletedWorkoutIds() {
   }
 }
 
+type ActiveWorkoutDraft = {
+  baselineSets: Record<string, LoggedExerciseSet[]>;
+  finishedExerciseIds: string[];
+  groupId: string;
+  logs: Record<string, LoggedExerciseSet[]>;
+  startedAt: number;
+  userId: string;
+  workoutSet: WorkoutSet;
+};
+
+function readActiveWorkoutDraft(): ActiveWorkoutDraft | null {
+  try {
+    const stored = window.localStorage.getItem(activeWorkoutStorageKey);
+    const draft = stored ? (JSON.parse(stored) as ActiveWorkoutDraft) : null;
+
+    return draft && draft.userId === readAuthUser()?.id ? draft : null;
+  } catch {
+    return null;
+  }
+}
+
+type PendingWorkout = {
+  userId?: string;
+  workout: CompletedWorkoutPayload;
+};
+
+export function readPendingWorkouts(): PendingWorkout[] {
+  try {
+    const stored = window.localStorage.getItem(pendingWorkoutsStorageKey);
+    const pending = stored ? (JSON.parse(stored) as PendingWorkout[]) : [];
+    // Versions before the queue kept only the last workout under its own key.
+    const legacy = window.localStorage.getItem(lastCompletedWorkoutStorageKey);
+
+    if (legacy) {
+      const workout = JSON.parse(legacy) as CompletedWorkoutPayload;
+      if (
+        workout.id &&
+        !readSyncedCompletedWorkoutIds().includes(workout.id) &&
+        !pending.some((entry) => entry.workout.id === workout.id)
+      ) {
+        pending.push({ workout });
+      }
+    }
+
+    return pending;
+  } catch {
+    return [];
+  }
+}
+
+function writePendingWorkouts(pending: PendingWorkout[]) {
+  window.localStorage.setItem(pendingWorkoutsStorageKey, JSON.stringify(pending));
+  window.localStorage.removeItem(lastCompletedWorkoutStorageKey);
+}
+
+export function queuePendingWorkout(
+  workout: CompletedWorkoutPayload,
+  userId?: string
+) {
+  writePendingWorkouts([...readPendingWorkouts(), { userId, workout }]);
+}
+
+export function removePendingWorkout(id: string) {
+  writePendingWorkouts(
+    readPendingWorkouts().filter((entry) => entry.workout.id !== id)
+  );
+}
+
 function readAuthUser() {
   try {
     const stored = window.localStorage.getItem(authUserStorageKey);
@@ -1961,6 +2031,10 @@ export function buildTrendBuckets(
 }
 
 function App() {
+  const [restoredWorkout] = useState(readActiveWorkoutDraft);
+  const [activeWorkoutSnapshot, setActiveWorkoutSnapshot] =
+    useState<WorkoutSet | null>(restoredWorkout?.workoutSet ?? null);
+  const isSyncingPendingRef = useRef(false);
   const [apiStatus, setApiStatus] = useState<ApiStatus>("loading");
   const [apiError, setApiError] = useState("");
   const [authUser, setAuthUser] = useState<ApiAuthUser | null>(readAuthUser);
@@ -1982,7 +2056,7 @@ function App() {
   const [historyView, setHistoryView] = useState<HistoryView>("compare");
   const [workoutBaselineSets, setWorkoutBaselineSets] = useState<
     Record<string, LoggedExerciseSet[]>
-  >({});
+  >(restoredWorkout?.baselineSets ?? {});
   const [customGroups, setCustomGroups] =
     useState<MuscleGroup[]>(readCustomGroups);
   const [hiddenMuscleGroupIds, setHiddenMuscleGroupIds] = useState<string[]>(
@@ -2018,7 +2092,9 @@ function App() {
   const [editGroupImageName, setEditGroupImageName] = useState("");
   const [editPhotoInputKey, setEditPhotoInputKey] = useState(0);
   const [editPhotoError, setEditPhotoError] = useState("");
-  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
+  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(
+    restoredWorkout?.groupId ?? null
+  );
   const [selectedWorkoutSetId, setSelectedWorkoutSetId] = useState<string | null>(
     null
   );
@@ -2033,10 +2109,10 @@ function App() {
   >(null);
   const [countdownStep, setCountdownStep] = useState<CountdownStep>(null);
   const [activeWorkoutGroupId, setActiveWorkoutGroupId] = useState<string | null>(
-    null
+    restoredWorkout?.groupId ?? null
   );
   const [activeWorkoutSetId, setActiveWorkoutSetId] = useState<string | null>(
-    null
+    restoredWorkout?.workoutSet.id ?? null
   );
   const [activeExerciseId, setActiveExerciseId] = useState<string | null>(null);
   const [lastLoggedExerciseId, setLastLoggedExerciseId] = useState<string | null>(
@@ -2044,12 +2120,14 @@ function App() {
   );
   const [workoutLogs, setWorkoutLogs] = useState<
     Record<string, LoggedExerciseSet[]>
-  >({});
+  >(restoredWorkout?.logs ?? {});
   const [editingSetId, setEditingSetId] = useState<string | null>(null);
   const pickerBackupRef = useRef<{ reps: number; weight: number } | null>(null);
   const [weightValue, setWeightValue] = useState(80);
   const [repValue, setRepValue] = useState(8);
-  const [finishedExerciseIds, setFinishedExerciseIds] = useState<string[]>([]);
+  const [finishedExerciseIds, setFinishedExerciseIds] = useState<string[]>(
+    restoredWorkout?.finishedExerciseIds ?? []
+  );
   const [restEndsAt, setRestEndsAt] = useState<number | null>(null);
   const [restRemainingSeconds, setRestRemainingSeconds] = useState(0);
   const [smashCueActive, setSmashCueActive] = useState(false);
@@ -2221,7 +2299,9 @@ function App() {
       return nextStep;
     });
   }
-  const [workoutStartedAt, setWorkoutStartedAt] = useState<number | null>(null);
+  const [workoutStartedAt, setWorkoutStartedAt] = useState<number | null>(
+    restoredWorkout?.startedAt ?? null
+  );
   const [workoutElapsedSeconds, setWorkoutElapsedSeconds] = useState(0);
   const [workoutAnalytics, setWorkoutAnalytics] =
     useState<WorkoutAnalytics | null>(null);
@@ -2245,7 +2325,24 @@ function App() {
     setIsProgressOpen(false);
     setProgressSessions([]);
     setKnownExercises([]);
+    restoreActiveWorkout();
     await refreshMuscleGroups();
+  }
+
+  // The draft is read on mount only for a signed-in user. This covers signing
+  // in again after the session expired, and drops another account's workout.
+  function restoreActiveWorkout() {
+    const draft = readActiveWorkoutDraft();
+
+    setActiveWorkoutSnapshot(draft?.workoutSet ?? null);
+    setActiveWorkoutGroupId(draft?.groupId ?? null);
+    setActiveWorkoutSetId(draft?.workoutSet.id ?? null);
+    setActiveExerciseId(null);
+    setLastLoggedExerciseId(null);
+    setWorkoutLogs(draft?.logs ?? {});
+    setWorkoutBaselineSets(draft?.baselineSets ?? {});
+    setFinishedExerciseIds(draft?.finishedExerciseIds ?? []);
+    setWorkoutStartedAt(draft?.startedAt ?? null);
   }
 
   async function handleLogin() {
@@ -2400,9 +2497,12 @@ function App() {
   const compareLastSession = isSelectedWorkoutLive
     ? undefined
     : selectedWorkoutHistory[0];
-  const activeWorkoutSet = activeWorkoutSets.find(
-    (set) => set.id === activeWorkoutSetId
-  );
+  // Right after a reload the training options are not loaded yet.
+  const activeWorkoutSet =
+    activeWorkoutSets.find((set) => set.id === activeWorkoutSetId) ??
+    (activeWorkoutSnapshot?.id === activeWorkoutSetId
+      ? activeWorkoutSnapshot ?? undefined
+      : undefined);
   const activeExercise = activeWorkoutSet?.exercises.find(
     (exercise) => exercise.id === activeExerciseId
   );
@@ -2477,6 +2577,7 @@ function App() {
       method: "POST"
     });
     saveSyncedCompletedWorkoutId(normalizedWorkout.id);
+    removePendingWorkout(normalizedWorkout.id);
     await refreshWorkoutSetsForGroup(normalizedWorkout.muscleGroupId);
     await refreshTrainingOptionHistory(normalizedWorkout.workoutSetId);
 
@@ -2489,29 +2590,69 @@ function App() {
     void refreshMuscleGroups();
   }, [authUser]);
 
+  async function syncPendingWorkouts() {
+    if (!authUser || isSyncingPendingRef.current) return;
+    isSyncingPendingRef.current = true;
+
+    try {
+      for (const { userId, workout } of readPendingWorkouts()) {
+        if (userId && userId !== authUser.id) continue;
+
+        try {
+          await syncCompletedWorkout(workout);
+        } catch (error) {
+          // Stays queued; one rejected workout must not hold back the rest.
+          setApiError(
+            error instanceof Error ? error.message : "Could not sync workout"
+          );
+        }
+      }
+    } finally {
+      isSyncingPendingRef.current = false;
+    }
+  }
+
   useEffect(() => {
     if (apiStatus !== "online") return;
 
-    try {
-      const storedWorkout = window.localStorage.getItem(
-        lastCompletedWorkoutStorageKey
-      );
-      if (!storedWorkout) return;
+    void syncPendingWorkouts();
+  }, [apiStatus, authUser]);
 
-      const workout = JSON.parse(storedWorkout) as CompletedWorkoutPayload;
-      if (!workout.id || readSyncedCompletedWorkoutIds().includes(workout.id)) {
-        return;
-      }
+  useEffect(() => {
+    if (!authUser) return undefined;
 
-      void syncCompletedWorkout(workout).catch((error) => {
-        setApiError(
-          error instanceof Error ? error.message : "Could not sync workout"
-        );
-      });
-    } catch {
-      setApiError("Could not read pending workout");
+    function retry() {
+      void refreshMuscleGroups();
+      void syncPendingWorkouts();
     }
-  }, [apiStatus]);
+
+    window.addEventListener("online", retry);
+    return () => window.removeEventListener("online", retry);
+  }, [authUser]);
+
+  useEffect(() => {
+    if (!authUser || !workoutStartedAt) return;
+    if (!activeWorkoutGroupId || !activeWorkoutSet) return;
+
+    const draft: ActiveWorkoutDraft = {
+      baselineSets: workoutBaselineSets,
+      finishedExerciseIds,
+      groupId: activeWorkoutGroupId,
+      logs: workoutLogs,
+      startedAt: workoutStartedAt,
+      userId: authUser.id,
+      workoutSet: activeWorkoutSet
+    };
+    window.localStorage.setItem(activeWorkoutStorageKey, JSON.stringify(draft));
+  }, [
+    activeWorkoutGroupId,
+    activeWorkoutSet,
+    authUser,
+    finishedExerciseIds,
+    workoutBaselineSets,
+    workoutLogs,
+    workoutStartedAt
+  ]);
 
   useEffect(() => {
     if (!selectedGroupId || apiStatus === "offline") return;
@@ -2928,6 +3069,8 @@ function App() {
     setSmashCueActive(false);
     setWorkoutStartedAt(null);
     setWorkoutElapsedSeconds(0);
+    setActiveWorkoutSnapshot(null);
+    window.localStorage.removeItem(activeWorkoutStorageKey);
   }
 
   function buildCompletedWorkoutPayload(): CompletedWorkoutPayload | null {
@@ -2975,10 +3118,7 @@ function App() {
         ? buildWorkoutAnalytics(completedWorkout, activeWorkoutSet, previousSession)
         : null;
 
-      window.localStorage.setItem(
-        lastCompletedWorkoutStorageKey,
-        JSON.stringify(completedWorkout)
-      );
+      queuePendingWorkout(completedWorkout, authUser?.id);
       setWorkoutAnalytics(analytics);
 
       if (apiStatus === "online") {
@@ -5000,6 +5140,12 @@ function App() {
                 >
                   {imageSrc ? (
                     <img alt="" className="muscle-art custom-photo" src={imageSrc} />
+                  ) : group.muscleKey !== "custom" ? (
+                    <img
+                      alt=""
+                      className="muscle-art custom-photo"
+                      src={`${import.meta.env.BASE_URL}assets/muscles/${group.muscleKey}.png`}
+                    />
                   ) : (
                     <div className="muscle-art-placeholder" aria-hidden="true" />
                   )}
