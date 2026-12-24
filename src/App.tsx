@@ -175,6 +175,9 @@ const minWeightIncrementStep = 0.5;
 const maxWeightIncrementStep = 10;
 const weightIncrementStepAmount = 0.5;
 const weightIncrementStepStorageKey = "pelsmasher.weightIncrementStep";
+const weightStepChoices = [0.5, 1, 2.5, 5, 10, 25];
+const maxWeight = 300;
+const exerciseWeightStepsStorageKey = "pelsmasher.exerciseWeightSteps";
 const customGroupsStorageKey = "pelsmasher.customMuscleGroups";
 const hiddenMuscleGroupsStorageKey = "pelsmasher.hiddenMuscleGroups";
 const muscleGroupOverridesStorageKey = "pelsmasher.muscleGroupOverrides";
@@ -1332,7 +1335,65 @@ function snapMetricValue(value: number, min: number, max: number, step: number) 
   return clamp(Math.round(value / step) * step, min, max);
 }
 
+// Steps are remembered by exercise name, which is what identifies an exercise;
+// "unsent" marks a choice the server has not received yet.
+type ExerciseWeightSteps = Record<string, { step: number; unsent?: boolean }>;
+
+function exerciseNameKey(name: string) {
+  return name.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function readExerciseWeightSteps(): ExerciseWeightSteps {
+  try {
+    return JSON.parse(window.localStorage.getItem(exerciseWeightStepsStorageKey) ?? "{}");
+  } catch {
+    return {};
+  }
+}
+
+// Multiples of the step, plus weights already used that are not among them.
+export function wheelWeights(step: number, used: number[]) {
+  const multiples = Array.from(
+    { length: Math.floor(maxWeight / step) + 1 },
+    (_, index) => index * step
+  );
+
+  return [...new Set([...multiples, ...used])].sort((a, b) => a - b);
+}
+
+function WeightPicker({
+  onChange,
+  step,
+  used,
+  value
+}: {
+  onChange: (value: number) => void;
+  step: number;
+  used: number[];
+  value: number;
+}) {
+  // Kept so that an off-step weight stays reachable after scrolling away.
+  const seen = useRef(new Set<number>());
+  seen.current.add(value);
+  const weights = wheelWeights(step, [...used, ...seen.current]);
+
+  return (
+    <VerticalMetricPicker
+      format={(index) => formatMetricValue(weights[index])}
+      label="Weight"
+      max={weights.length - 1}
+      min={0}
+      onChange={(index) => onChange(weights[index])}
+      pixelsPerStep={46}
+      step={1}
+      unit="kg"
+      value={weights.indexOf(value)}
+    />
+  );
+}
+
 function VerticalMetricPicker({
+  format = formatMetricValue,
   label,
   max,
   min,
@@ -1342,6 +1403,7 @@ function VerticalMetricPicker({
   unit,
   value
 }: {
+  format?: (value: number) => string;
   label: string;
   max: number;
   min: number;
@@ -1506,6 +1568,7 @@ function VerticalMetricPicker({
         aria-valuemax={max}
         aria-valuemin={min}
         aria-valuenow={value}
+        aria-valuetext={format(value)}
         tabIndex={0}
         onKeyDown={(event) => {
           if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
@@ -1548,7 +1611,7 @@ function VerticalMetricPicker({
                   top: `${index * pixelsPerStep}px`
                 }}
               >
-                <em>{formatMetricValue(tickValue)}</em>
+                <em>{format(tickValue)}</em>
                 {isSelected ? <small>{unit}</small> : null}
               </span>
             );
@@ -2211,6 +2274,8 @@ function App() {
   );
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [knownExercises, setKnownExercises] = useState<ApiExercise[]>([]);
+  const [weightSteps, setWeightSteps] = useState(readExerciseWeightSteps);
+  const [isStepChoiceOpen, setIsStepChoiceOpen] = useState(false);
   const [settingsExerciseName, setSettingsExerciseName] = useState("");
   const [settingsExerciseMessage, setSettingsExerciseMessage] = useState("");
   const [isProgressOpen, setIsProgressOpen] = useState(false);
@@ -2243,6 +2308,46 @@ function App() {
 
     void loadKnownExercises();
   }, [apiStatus, authUser]);
+
+  function storeWeightStep(key: string, step: number, unsent: boolean) {
+    setWeightSteps((steps) => {
+      const next = { ...steps, [key]: { step, unsent } };
+      window.localStorage.setItem(exerciseWeightStepsStorageKey, JSON.stringify(next));
+      return next;
+    });
+  }
+
+  async function sendWeightStep(exerciseId: string, key: string, step: number) {
+    try {
+      await apiRequest(`/exercises/${exerciseId}`, {
+        body: JSON.stringify({ weightStep: step }),
+        method: "PATCH"
+      });
+      storeWeightStep(key, step, false);
+    } catch {
+      // Stays marked unsent and goes out with the next exercise list.
+    }
+  }
+
+  function chooseWeightStep(name: string, step: number) {
+    const key = exerciseNameKey(name);
+    const known = knownExercises.find((entry) => exerciseNameKey(entry.name) === key);
+
+    setIsStepChoiceOpen(false);
+    storeWeightStep(key, step, true);
+    if (known) void sendWeightStep(known.id, key, step);
+  }
+
+  // The server's steps win, except over choices it has not received yet.
+  useEffect(() => {
+    for (const exercise of knownExercises) {
+      const key = exerciseNameKey(exercise.name);
+      const local = readExerciseWeightSteps()[key];
+
+      if (local?.unsent) void sendWeightStep(exercise.id, key, local.step);
+      else if (exercise.weightStep) storeWeightStep(key, exercise.weightStep, false);
+    }
+  }, [knownExercises]);
 
   function openSettings() {
     setSettingsExerciseName("");
@@ -2591,6 +2696,9 @@ function App() {
   const activeExerciseLogs = activeExercise
     ? workoutLogs[activeExercise.id] ?? []
     : [];
+  const activeWeightStep =
+    (activeExercise && weightSteps[exerciseNameKey(activeExercise.name)]?.step) ||
+    weightIncrementStep;
   const canCreateWorkoutOption =
     Boolean(newWorkoutSetName.trim()) &&
     (newWorkoutExercises.length > 0 || Boolean(newExerciseName.trim()));
@@ -3396,7 +3504,7 @@ function App() {
       [activeExercise.id]: [...(logs[activeExercise.id] ?? []), loggedSet]
     }));
     setLastLoggedExerciseId(activeExercise.id);
-    setWeightValue((value) => clamp(value + weightIncrementStep, 0, 300));
+    setWeightValue((value) => clamp(value + activeWeightStep, 0, maxWeight));
 
     const hasSupersetPartnerNext =
       activeExercise.supersetGroup != null &&
@@ -4145,15 +4253,40 @@ function App() {
                 </div>
               </div>
 
+              <div className="weight-step">
+                <button
+                  type="button"
+                  className="weight-step-toggle"
+                  aria-expanded={isStepChoiceOpen}
+                  onClick={() => setIsStepChoiceOpen((open) => !open)}
+                >
+                  Step {activeWeightStep} kg
+                </button>
+                {isStepChoiceOpen ? (
+                  <div className="weight-step-choices" role="group" aria-label="Weight step">
+                    {weightStepChoices.map((step) => (
+                      <button
+                        key={step}
+                        type="button"
+                        aria-pressed={step === activeWeightStep}
+                        onClick={() => chooseWeightStep(activeExercise.name, step)}
+                      >
+                        {step}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+
               <div className="vertical-picker-grid">
-                <VerticalMetricPicker
-                  label="Weight"
-                  max={300}
-                  min={0}
+                <WeightPicker
+                  key={`${activeExercise.id}-${activeWeightStep}`}
                   onChange={setWeightValue}
-                  pixelsPerStep={46}
-                  step={2.5}
-                  unit="kg"
+                  step={activeWeightStep}
+                  used={[
+                    ...(workoutBaselineSets[activeExercise.id] ?? []),
+                    ...activeExerciseLogs
+                  ].map((set) => set.weight)}
                   value={weightValue}
                 />
                 <VerticalMetricPicker

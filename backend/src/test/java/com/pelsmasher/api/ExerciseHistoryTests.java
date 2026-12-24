@@ -11,6 +11,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -110,6 +111,28 @@ class ExerciseHistoryTests {
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(Map.of("light", light))))
             .andExpect(status().isOk());
+    }
+
+    @Test
+    void theWeightStepIsRememberedOnTheExercise() throws Exception {
+        String token = register();
+        String group = JsonPath.read(getJson(token, "/api/muscle-groups"), "$[0].id");
+        String option = createOption(token, group, "Legs", "Leg Press");
+        String exercise = JsonPath.read(option, "$.exercises[0].id");
+
+        setStep(token, exercise, 25).andExpect(status().isNoContent());
+        assertThat(JsonPath.<List<Double>>read(getJson(token, "/api/exercises"), "$[?(@.name=='Leg Press')].weightStep"))
+            .containsExactly(25.0);
+
+        setStep(token, exercise, 40).andExpect(status().isBadRequest());
+        setStep(register(), exercise, 5).andExpect(status().isNotFound());
+    }
+
+    private ResultActions setStep(String token, String exerciseId, double step) throws Exception {
+        return mockMvc.perform(patch("/api/exercises/" + exerciseId)
+            .header("Authorization", "Bearer " + token)
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(objectMapper.writeValueAsString(Map.of("weightStep", step))));
     }
 
     @Test

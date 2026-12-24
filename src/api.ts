@@ -31,6 +31,7 @@ export type ApiExercise = {
   lastHeavy?: ApiLastPerformance | null;
   lastLight?: ApiLastPerformance | null;
   muscleGroupIds?: string[];
+  weightStep?: number | null;
 };
 
 export type ApiLastPerformance = {

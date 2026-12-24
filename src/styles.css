@@ -3462,3 +3462,35 @@ h1 {
   background: rgba(199, 255, 53, 0.12);
   color: var(--acid);
 }
+
+.weight-step {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+}
+
+.weight-step button {
+  height: 30px;
+  border: 1px solid var(--stroke-strong);
+  border-radius: 999px;
+  background: none;
+  color: var(--muted);
+  font: 600 12px var(--font-ui);
+}
+
+.weight-step-toggle {
+  padding: 0 14px;
+}
+
+.weight-step-choices {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+  width: 100%;
+}
+
+.weight-step-choices button[aria-pressed="true"] {
+  border-color: var(--acid);
+  background: rgba(199, 255, 53, 0.12);
+  color: var(--acid);
+}

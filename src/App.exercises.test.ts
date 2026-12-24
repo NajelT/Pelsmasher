@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { suggestExercises } from "./App";
+import { suggestExercises, wheelWeights } from "./App";
 
 const known = [
   { id: "1", name: "Bench Press" },
@@ -50,4 +50,10 @@ describe("suggestExercises", () => {
     expect(found).toHaveLength(16);
     expect(found[15]).toBe("Жим ногами");
   });
+});
+
+it("wheel weights keep used weights that the step would skip", () => {
+  expect(wheelWeights(25, [12.5]).slice(0, 3)).toEqual([0, 12.5, 25]);
+  expect(wheelWeights(0.5, []).slice(0, 4)).toEqual([0, 0.5, 1, 1.5]);
+  expect(wheelWeights(25, []).slice(-1)[0]).toBe(300);
 });

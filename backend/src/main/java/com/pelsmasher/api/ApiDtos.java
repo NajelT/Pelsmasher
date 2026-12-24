@@ -6,6 +6,8 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -74,10 +76,11 @@ public final class ApiDtos {
         Integer supersetGroup,
         LastPerformanceResponse lastHeavy,
         LastPerformanceResponse lastLight,
-        List<String> muscleGroupIds
+        List<String> muscleGroupIds,
+        BigDecimal weightStep
     ) {
         public ExerciseResponse(String id, String name, Integer supersetGroup) {
-            this(id, name, supersetGroup, null, null, List.of());
+            this(id, name, supersetGroup, null, null, List.of(), null);
         }
     }
 
@@ -103,6 +106,11 @@ public final class ApiDtos {
     public record ExerciseInput(
         @NotBlank String name,
         Integer supersetGroup
+    ) {
+    }
+
+    public record UpdateExerciseRequest(
+        @NotNull @DecimalMin("0.5") @DecimalMax("25") BigDecimal weightStep
     ) {
     }
 

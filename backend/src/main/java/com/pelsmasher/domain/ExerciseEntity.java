@@ -9,6 +9,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
 
@@ -34,6 +35,8 @@ public class ExerciseEntity {
 
     @Column(nullable = false)
     private boolean archived;
+
+    private BigDecimal weightStep;
 
     @Column(nullable = false, updatable = false)
     private Instant createdAt;
@@ -100,6 +103,14 @@ public class ExerciseEntity {
 
     public Instant getUpdatedAt() {
         return updatedAt;
+    }
+
+    public BigDecimal getWeightStep() {
+        return weightStep;
+    }
+
+    public void setWeightStep(BigDecimal weightStep) {
+        this.weightStep = weightStep;
     }
 
     public void rename(String name) {

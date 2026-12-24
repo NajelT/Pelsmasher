@@ -1,5 +1,6 @@
 package com.pelsmasher.service;
 
+import com.pelsmasher.api.ApiDtos.UpdateExerciseRequest;
 import com.pelsmasher.api.ApiDtos.CreateExerciseRequest;
 import com.pelsmasher.api.ApiDtos.CreateMuscleGroupRequest;
 import com.pelsmasher.api.ApiDtos.CreateTrainingOptionRequest;
@@ -81,9 +82,19 @@ public class CatalogService {
                 null,
                 toLastPerformance(heavySets.get(exercise.getId())),
                 toLastPerformance(lightSets.get(exercise.getId())),
-                muscleGroupIds.getOrDefault(exercise.getId(), List.of())
+                muscleGroupIds.getOrDefault(exercise.getId(), List.of()),
+                exercise.getWeightStep()
             ))
             .toList();
+    }
+
+    @Transactional
+    public void updateExercise(String id, UpdateExerciseRequest request) {
+        String userId = localUserService.ensureLocalUser().getId();
+        ExerciseEntity exercise = exercises.findById(id)
+            .filter(found -> userId.equals(found.getUserId()))
+            .orElseThrow(() -> new NotFoundException("Exercise not found"));
+        exercise.setWeightStep(request.weightStep());
     }
 
     private Map<String, List<LoggedSetEntity>> latestSets(String userId, boolean light) {
