@@ -55,6 +55,8 @@ public class LocalUserService {
         return authTokens.findByTokenHashAndRevokedFalse(AuthService.hashToken(rawToken))
             .filter(token -> !token.isExpired())
             .map(token -> users.findById(token.getUser().getId()).orElse(null))
-            .orElse(null);
+            // A client that sends a token believes it is signed in. Falling back to
+            // local-user here would silently file its data under the wrong account.
+            .orElseThrow(() -> new AuthenticationFailedException("Session expired. Sign in again."));
     }
 }

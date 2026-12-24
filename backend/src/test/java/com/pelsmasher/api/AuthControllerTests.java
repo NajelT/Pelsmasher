@@ -160,6 +160,30 @@ class AuthControllerTests {
             .andExpect(content().string(not(containsString("Private Test Muscle"))));
     }
 
+    @Test
+    void unknownBearerTokenIsRejectedInsteadOfFallingBackToLocalUser() throws Exception {
+        mockMvc.perform(get("/api/muscle-groups").header("Authorization", "Bearer stale-token"))
+            .andExpect(status().isUnauthorized())
+            .andExpect(jsonPath("$.error").value("Session expired. Sign in again."));
+    }
+
+    @Test
+    void staleTokenDoesNotBlockSigningInAgain() throws Exception {
+        String email = uniqueEmail();
+        register(uniqueUsername(), email, "secret123", "secret123").andExpect(status().isCreated());
+
+        mockMvc.perform(
+                post("/api/auth/login")
+                    .header("Authorization", "Bearer stale-token")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(objectMapper.writeValueAsString(Map.of(
+                        "email", email,
+                        "password", "secret123"
+                    )))
+            )
+            .andExpect(status().isOk());
+    }
+
     private org.springframework.test.web.servlet.ResultActions register(
         String username,
         String email,

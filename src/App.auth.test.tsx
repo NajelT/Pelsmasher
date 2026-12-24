@@ -150,6 +150,27 @@ describe("auth screen", () => {
     expect(await screen.findByRole("heading", { name: "Choose workout" })).toBeTruthy();
     expect(screen.getByText("ironmike")).toBeTruthy();
   });
+
+  test("returns to login when the stored session is no longer valid", async () => {
+    window.localStorage.setItem("pelsmasher.authToken", "stale-token");
+    window.localStorage.setItem(
+      "pelsmasher.authUser",
+      JSON.stringify(authResponse.user)
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        jsonResponse({ error: "Session expired. Sign in again." }, 401)
+      )
+    );
+
+    render(<App />);
+
+    expect(await screen.findByRole("heading", { name: "Log in" })).toBeTruthy();
+    expect(screen.getByText("Session expired. Sign in again.")).toBeTruthy();
+    expect(window.localStorage.getItem("pelsmasher.authToken")).toBeNull();
+    expect(window.localStorage.getItem("pelsmasher.authUser")).toBeNull();
+  });
 });
 
 function mockApi() {

@@ -47,7 +47,8 @@ import {
   apiBaseUrl,
   apiRequest,
   clearAuthToken,
-  saveAuthToken
+  saveAuthToken,
+  sessionExpiredEvent
 } from "./api";
 
 type MuscleKey =
@@ -2292,6 +2293,19 @@ function App() {
       setAuthError(getAuthErrorMessage(error, "Registration failed"));
     }
   }
+
+  useEffect(() => {
+    function handleSessionExpired() {
+      handleLogout();
+      setApiStatus("loading");
+      setAuthMode("login");
+      setAuthError("Session expired. Sign in again.");
+    }
+
+    window.addEventListener(sessionExpiredEvent, handleSessionExpired);
+    return () =>
+      window.removeEventListener(sessionExpiredEvent, handleSessionExpired);
+  }, []);
 
   function handleLogout() {
     clearAuthToken();

@@ -132,6 +132,8 @@ export type UpdateTrainingOptionPayload = Partial<
   Pick<SaveTrainingOptionPayload, "exercises" | "name">
 >;
 
+export const sessionExpiredEvent = "pelsmasher:session-expired";
+
 export async function apiRequest<T>(
   path: string,
   options: RequestInit = {}
@@ -147,6 +149,13 @@ export async function apiRequest<T>(
   });
 
   if (!response.ok) {
+    // Compare with the current token so a late reply to an old request
+    // cannot sign out a session that was created after it.
+    if (response.status === 401 && token && token === getAuthToken()) {
+      clearAuthToken();
+      window.dispatchEvent(new Event(sessionExpiredEvent));
+    }
+
     const detail = await response.text();
     let parsedError = "";
 
