@@ -2026,27 +2026,140 @@ h1 {
   display: none;
 }
 
+/* The rest bar is a steel wall, welded from the other side of the screen. */
 .rest-timer-bar {
   position: relative;
   flex: 1;
-  height: 3px;
-  overflow: hidden;
-  border: none;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
+  height: 34px;
+  border: 2px solid #000;
+  border-radius: 6px;
+  background:
+    radial-gradient(circle, #9aa0a2 0 2px, #000 2.5px 3.5px, transparent 4px) left 3px top 3px / 100% 9px no-repeat,
+    radial-gradient(circle, #9aa0a2 0 2px, #000 2.5px 3.5px, transparent 4px) right 3px bottom 3px / 100% 9px no-repeat,
+    repeating-linear-gradient(115deg, transparent 0 17px, rgba(255, 255, 255, 0.07) 17px 19px, transparent 19px 41px),
+    linear-gradient(to bottom, #4b4f52 0 14%, #35383b 14% 78%, #25272a 78%);
+  box-shadow: 0 0 0 1px var(--stroke-strong);
 }
 
-.rest-timer-fill {
+.rest-timer-card .rest-timer-fill {
   position: relative;
   display: block;
   height: 100%;
-  border-radius: inherit;
-  background: var(--acid);
-  box-shadow: none;
   width: 0%;
   animation-name: rest-fill;
   animation-timing-function: linear;
   animation-fill-mode: forwards;
+}
+
+/* The bead the arc leaves: white hot, then acid glow, then cold steel on a burnt seam. */
+.rest-timer-fill::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: 0;
+  left: 0;
+  height: 18px;
+  transform: translateY(-50%);
+  background:
+    linear-gradient(
+      to left,
+      #fff 0 7px,
+      rgba(223, 255, 122, 0.95) 14px,
+      rgba(199, 255, 53, 0.8) 30px,
+      rgba(91, 184, 46, 0.5) 58px,
+      rgba(91, 184, 46, 0) 105px
+    ),
+    url("./assets/fx/bead.svg") left center / 11px 18px repeat-x;
+  box-shadow:
+    0 0 0 2px rgba(0, 0, 0, 0.55),
+    0 0 7px 4px rgba(12, 8, 6, 0.75);
+}
+
+/* The drawn spark bursts riding the head of the seam. */
+.rest-timer-card .weld-burst {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  width: 196px;
+  height: 110px;
+  /* Not "transform": the random mirror and tilt must turn around the arc. */
+  translate: 50% -50%;
+  -webkit-mask-image: radial-gradient(closest-side, #000 68%, transparent);
+  mask-image: radial-gradient(closest-side, #000 68%, transparent);
+  pointer-events: none;
+}
+
+/* Loose sparks: thrown from the arc, then pulled down. */
+.rest-timer-card .weld-spark {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  width: 11px;
+  height: 4px;
+  border: 1px solid #000;
+  border-radius: 999px;
+  background: var(--acid-2);
+  opacity: 0;
+  pointer-events: none;
+  animation: weld-spark linear infinite;
+}
+
+.weld-spark:nth-child(odd) {
+  background: #fff;
+}
+
+@keyframes weld-spark {
+  0% {
+    transform: translate(0, 0) rotate(0deg) scale(1.3);
+    opacity: 1;
+  }
+  45% {
+    transform: translate(calc(var(--x) * 0.65), calc(var(--y) * 0.15)) rotate(25deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--x), var(--y)) rotate(70deg) scale(0.4);
+    opacity: 0;
+  }
+}
+
+/* The wall trembles and the arc lights it up while welding. */
+.rest-timer-card:not(.is-welded) .rest-timer-bar {
+  animation: weld-shake 0.18s steps(2) infinite;
+}
+
+@keyframes weld-shake {
+  0% { transform: translate(0, 0); }
+  50% { transform: translate(0.6px, -0.6px); }
+  100% { transform: translate(-0.6px, 0.6px); }
+}
+
+/* After the rest the seam stays on the wall and cools down. */
+.rest-timer-card.is-welded .rest-timer-fill {
+  width: 100%;
+  animation: none;
+}
+
+.rest-timer-card.is-welded .rest-timer-fill::before {
+  background: url("./assets/fx/bead.svg") left center / 11px 18px repeat-x;
+  animation: weld-cool 6s ease-out forwards;
+}
+
+@keyframes weld-cool {
+  from { filter: sepia(1) saturate(6) hue-rotate(35deg) brightness(1.5); }
+  to { filter: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rest-timer-card .weld-spark {
+    display: none;
+  }
+
+  .rest-timer-card .rest-timer-bar,
+  .rest-timer-card.is-welded .rest-timer-fill::before,
+  .working-set-toggle .flame {
+    animation: none !important;
+  }
 }
 
 @keyframes rest-fill {
@@ -2359,16 +2472,38 @@ h1 {
   -webkit-tap-highlight-color: transparent;
 }
 
-.working-set-toggle svg {
-  width: 34px;
-  height: 34px;
-  overflow: visible;
+.working-set-toggle .flame {
+  position: absolute;
+  bottom: 15px;
+  left: 50%;
+  width: 62px;
+  height: 62px;
+  background-repeat: no-repeat;
+  transform: translateX(-50%);
+  pointer-events: none;
 }
 
-.working-set-toggle path {
-  fill: rgba(255, 255, 255, 0.16);
-  transform-box: fill-box;
+.working-set-toggle input:checked ~ .flame {
   transform-origin: 50% 100%;
+  animation: flame-ignite 0.45s cubic-bezier(0.2, 1.6, 0.4, 1) both;
+}
+
+@keyframes flame-ignite {
+  0% { transform: translateX(-50%) scale(0.2, 0.1); filter: brightness(2.2); }
+  60% { transform: translateX(-50%) scale(1.25, 1.35); filter: brightness(1.5); }
+  100% { transform: translateX(-50%) scale(1); filter: none; }
+}
+
+.working-set-toggle .flame.is-out {
+  bottom: 18px;
+  width: 36px;
+  height: 36px;
+  filter: grayscale(1) brightness(0.4);
+}
+
+.working-set-toggle > span {
+  position: absolute;
+  bottom: 5px;
 }
 
 .working-set-toggle:has(input:checked) {
@@ -2380,33 +2515,6 @@ h1 {
 .working-set-toggle:has(input:focus-visible) {
   outline: 2px solid var(--acid);
   outline-offset: 2px;
-}
-
-.working-set-toggle input:checked ~ svg {
-  filter: drop-shadow(0 0 6px rgba(199, 255, 53, 0.85));
-}
-
-.working-set-toggle input:checked ~ svg .flame-outer {
-  fill: #6dea2a;
-  animation: flame-flicker 0.9s ease-in-out infinite alternate;
-}
-
-.working-set-toggle input:checked ~ svg .flame-core {
-  fill: #eaff9a;
-  animation: flame-flicker 0.55s ease-in-out infinite alternate-reverse;
-}
-
-@keyframes flame-flicker {
-  0% { transform: scale(1, 1) skewX(0deg); }
-  35% { transform: scale(0.94, 1.09) skewX(3deg); }
-  70% { transform: scale(1.05, 0.95) skewX(-3deg); }
-  100% { transform: scale(0.97, 1.05) skewX(1deg); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .working-set-toggle input:checked ~ svg path {
-    animation: none;
-  }
 }
 
 .recorder-actions .next-exercise-button,
