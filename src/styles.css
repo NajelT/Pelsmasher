@@ -3539,7 +3539,7 @@ h1 {
   cursor: pointer;
 }
 
-.settings-signal input {
+.settings-signal input[type="file"] {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -3551,4 +3551,15 @@ h1 {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.settings-signal .signal-name {
+  min-width: 0;
+  height: 38px;
+  padding: 0 14px;
+  border: 1px solid var(--stroke-strong);
+  border-radius: 999px;
+  background: none;
+  color: var(--ink);
+  font: 500 16px var(--font-ui);
 }

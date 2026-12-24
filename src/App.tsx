@@ -1303,7 +1303,8 @@ const restSignals = [
   { id: "off", label: "Off" }
 ];
 
-type OwnSound = { data: string; name: string };
+// "name" is the file name and identifies the sound; "title" is what the user calls it.
+type OwnSound = { data: string; name: string; title?: string };
 
 // The user's own files, kept on this device only as data URLs.
 export function readOwnSounds(): OwnSound[] {
@@ -3644,6 +3645,16 @@ function App() {
     chooseRestSignal(`own:${added[0].name}`);
   }
 
+  function renameOwnSound(name: string, title: string) {
+    try {
+      saveOwnSounds(
+        readOwnSounds().map((sound) => (sound.name === name ? { ...sound, title } : sound))
+      );
+    } catch {
+      setRestSignalMessage("Not enough space on this device for the name.");
+    }
+  }
+
   function removeOwnSounds() {
     saveOwnSounds([]);
     setRestSignalMessage("");
@@ -5447,7 +5458,10 @@ function App() {
             <div role="group" aria-label="Rest signal">
               {[
                 ...restSignals,
-                ...ownSounds.map(({ name }) => ({ id: `own:${name}`, label: name }))
+                ...ownSounds.map(({ name, title }) => ({
+                  id: `own:${name}`,
+                  label: title?.trim() || name
+                }))
               ].map(({ id, label }) => (
                 <button
                   key={id}
@@ -5459,6 +5473,20 @@ function App() {
                 </button>
               ))}
             </div>
+            {ownSounds
+              .filter(({ name }) => restSignal === `own:${name}`)
+              .map(({ name, title }) => (
+                <input
+                  key={name}
+                  type="text"
+                  aria-label="Sound name"
+                  className="signal-name"
+                  maxLength={40}
+                  placeholder={name}
+                  value={title ?? ""}
+                  onChange={(event) => renameOwnSound(name, event.target.value)}
+                />
+              ))}
             <label>
               Pick my own files
               <input
