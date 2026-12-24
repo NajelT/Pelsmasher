@@ -1,0 +1,9 @@
+#!/bin/sh
+# Every commit names its ticket: "PLS-39: fix: ..."
+subject=$(head -n 1 "$1")
+case "$subject" in
+  "Merge "*|"Revert "*|"fixup! "*|"squash! "*) exit 0 ;;
+esac
+printf '%s\n' "$subject" | grep -qE '^PLS-[0-9]+(, PLS-[0-9]+)*: .+' && exit 0
+echo "commit-msg: start the subject with the ticket, e.g. 'PLS-39: fix: ...'" >&2
+exit 1
