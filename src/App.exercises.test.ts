@@ -31,7 +31,23 @@ describe("suggestExercises", () => {
     expect(suggestExercises(known, [], "deadlift")).toEqual([]);
   });
 
-  it("respects the limit", () => {
-    expect(suggestExercises(known, [], "", 2)).toHaveLength(2);
+  it("offers every exercise of the group, and others only when typed", () => {
+    const chest = Array.from({ length: 15 }, (_, index) => ({
+      muscleGroupIds: ["chest"],
+      name: `Жим ${index}`
+    }));
+    const all = [
+      { muscleGroupIds: ["legs"], name: "Жим ногами" },
+      { muscleGroupIds: [], name: "Без группы" },
+      ...chest
+    ];
+
+    const offered = suggestExercises(all, [], "", "chest").map((e) => e.name);
+    expect(offered).toHaveLength(16);
+    expect(offered).not.toContain("Жим ногами");
+
+    const found = suggestExercises(all, [], "жим", "chest").map((e) => e.name);
+    expect(found).toHaveLength(16);
+    expect(found[15]).toBe("Жим ногами");
   });
 });

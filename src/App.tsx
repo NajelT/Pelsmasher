@@ -1786,24 +1786,28 @@ export function SupersetCarousel({
   );
 }
 
-export function suggestExercises<T extends Pick<ApiExercise, "name">>(
-  known: T[],
-  draftNames: string[],
-  query: string,
-  limit = 12
-) {
+// With nothing typed: this muscle group's exercises and the ones no group uses
+// yet. Typing searches everything, this group's matches first.
+export function suggestExercises<
+  T extends Pick<ApiExercise, "name" | "muscleGroupIds">
+>(known: T[], draftNames: string[], query: string, muscleGroupId?: string) {
   const normalizedQuery = query.trim().toLowerCase();
   const taken = new Set(draftNames.map((name) => name.trim().toLowerCase()));
+  const rank = (exercise: T) => {
+    const groups = exercise.muscleGroupIds ?? [];
+    if (muscleGroupId && groups.includes(muscleGroupId)) return 0;
+    return groups.length === 0 ? 1 : 2;
+  };
 
   return known
     .filter((exercise) => {
       const normalizedName = exercise.name.trim().toLowerCase();
-      return (
-        !taken.has(normalizedName) &&
-        (normalizedQuery === "" || normalizedName.includes(normalizedQuery))
-      );
+      if (taken.has(normalizedName)) return false;
+      return normalizedQuery === ""
+        ? rank(exercise) < 2
+        : normalizedName.includes(normalizedQuery);
     })
-    .slice(0, limit);
+    .sort((a, b) => rank(a) - rank(b));
 }
 
 // ---- Progress calendar & trend helpers (PLS-26/27/28/29) ----
@@ -2702,6 +2706,19 @@ function App() {
     workoutStartedAt
   ]);
 
+  // A workout can start before the exercise list is loaded, or come back from a
+  // draft without "previous" sets. Fill only what is missing.
+  useEffect(() => {
+    if (countdownStep !== null || !workoutStartedAt || !activeWorkoutSet) return;
+
+    const loaded = buildBaselineSets(activeWorkoutSet, knownExercises, undefined);
+    setWorkoutBaselineSets((current) =>
+      Object.keys(loaded).some((id) => !current[id])
+        ? { ...loaded, ...current }
+        : current
+    );
+  }, [activeWorkoutSet, countdownStep, knownExercises, workoutStartedAt]);
+
   useEffect(() => {
     if (!selectedGroupId || apiStatus === "offline") return;
 
@@ -3099,6 +3116,7 @@ function App() {
     setRestRemainingSeconds(0);
     setSmashCueActive(false);
     setWorkoutAnalytics(null);
+    void loadKnownExercises();
   }
 
   function exitWorkout() {
@@ -4598,7 +4616,8 @@ function App() {
                   const suggestions = suggestExercises(
                     knownExercises,
                     newWorkoutExercises.map((exercise) => exercise.name),
-                    newExerciseName.split(",").pop() ?? ""
+                    newExerciseName.split(",").pop() ?? "",
+                    selectedGroup?.id
                   );
 
                   return suggestions.length > 0 ? (

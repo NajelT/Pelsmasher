@@ -24,6 +24,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -62,13 +63,26 @@ public class CatalogService {
             .stream()
             .collect(Collectors.groupingBy(LoggedSetEntity::getExerciseId));
 
+        Map<String, List<String>> muscleGroupIds = Stream
+            .concat(
+                exercises.findOptionMuscleGroups(userId).stream(),
+                exercises.findLoggedMuscleGroups(userId).stream()
+            )
+            .distinct()
+            .collect(Collectors.groupingBy(
+                row -> (String) row[0],
+                Collectors.mapping(row -> (String) row[1], Collectors.collectingAndThen(
+                    Collectors.toSet(), ids -> ids.stream().sorted().toList()))
+            ));
+
         return exercises.findByUserIdAndArchivedFalseOrderByNormalizedNameAsc(userId)
             .stream()
             .map(exercise -> new ExerciseResponse(
                 exercise.getId(),
                 exercise.getName(),
                 null,
-                toLastPerformance(latestSets.get(exercise.getId()))
+                toLastPerformance(latestSets.get(exercise.getId())),
+                muscleGroupIds.getOrDefault(exercise.getId(), List.of())
             ))
             .toList();
     }

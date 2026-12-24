@@ -61,3 +61,60 @@ test("a new option shows the sets logged in another one as Previous", async () =
 
   expect(await screen.findByText("Week A · 18 Dec")).toBeTruthy();
 }, 10000);
+
+test("fills Previous for a workout that was started without it", async () => {
+  window.localStorage.clear();
+  window.localStorage.setItem("pelsmasher.authToken", "token");
+  window.localStorage.setItem(
+    "pelsmasher.authUser",
+    JSON.stringify({ email: "test@example.com", id: "user-1", username: "ironmike" })
+  );
+  window.localStorage.setItem(
+    "pelsmasher.activeWorkout",
+    JSON.stringify({
+      baselineSets: {},
+      finishedExerciseIds: [],
+      groupId: "g1",
+      logs: {},
+      startedAt: Date.now() - 60000,
+      userId: "user-1",
+      workoutSet: {
+        completedSessions: 0,
+        exercises: [{ history: [], id: "bench", name: "Bench Press" }],
+        id: "b",
+        name: "Week B"
+      }
+    })
+  );
+  const exercises = [
+    {
+      id: "bench",
+      lastPerformance: {
+        completedAt: "2026-12-18T10:00:00Z",
+        sets: [{ id: "s1", performedAt: "2026-12-18T10:00:00Z", reps: 8, weight: 82.5 }],
+        workoutSetName: "Week A"
+      },
+      name: "Bench Press"
+    }
+  ];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const path = input.toString().split("/api")[1];
+      const body =
+        path === "/exercises"
+          ? exercises
+          : path === "/muscle-groups"
+            ? [{ id: "g1", muscleKey: "CHEST", name: "Chest", preset: true }]
+            : [];
+      return new Response(JSON.stringify(body), {
+        headers: { "Content-Type": "application/json" }
+      });
+    })
+  );
+
+  render(<App />);
+  fireEvent.click(await screen.findByText("Bench Press"));
+
+  expect(await screen.findByText("Week A · 18 Dec")).toBeTruthy();
+});

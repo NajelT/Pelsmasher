@@ -14,6 +14,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -53,6 +54,25 @@ class ExerciseHistoryTests {
         List<String> latest = JsonPath.read(
             getJson(token, "/api/exercises"), "$[?(@.name=='Paused Bench')].lastPerformance.workoutSetName");
         assertThat(latest).containsExactly("Week B");
+    }
+
+    @Test
+    void anExerciseStaysWithItsMuscleGroupAfterLeavingTheOption() throws Exception {
+        String token = register();
+        String group = JsonPath.read(getJson(token, "/api/muscle-groups"), "$[0].id");
+        String option = createOption(token, group, "Week A", "Paused Bench");
+        String exercise = JsonPath.read(option, "$.exercises[0].id");
+        complete(token, group, option, exercise, 70, "2026-01-01T10:00:00Z");
+
+        mockMvc.perform(patch("/api/training-options/" + JsonPath.<String>read(option, "$.id"))
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("exercises", List.of(Map.of("name", "Cable Fly"))))))
+            .andExpect(status().isOk());
+
+        List<List<String>> groups = JsonPath.read(
+            getJson(token, "/api/exercises"), "$[?(@.name=='Paused Bench')].muscleGroupIds");
+        assertThat(groups).containsExactly(List.of(group));
     }
 
     @Test

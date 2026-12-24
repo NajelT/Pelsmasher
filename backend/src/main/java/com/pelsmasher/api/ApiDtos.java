@@ -72,10 +72,11 @@ public final class ApiDtos {
         String id,
         String name,
         Integer supersetGroup,
-        LastPerformanceResponse lastPerformance
+        LastPerformanceResponse lastPerformance,
+        List<String> muscleGroupIds
     ) {
         public ExerciseResponse(String id, String name, Integer supersetGroup) {
-            this(id, name, supersetGroup, null);
+            this(id, name, supersetGroup, null, List.of());
         }
     }
 

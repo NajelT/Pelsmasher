@@ -29,6 +29,7 @@ export type ApiExercise = {
   name: string;
   supersetGroup?: number | null;
   lastPerformance?: ApiLastPerformance | null;
+  muscleGroupIds?: string[];
 };
 
 export type ApiLastPerformance = {
