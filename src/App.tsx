@@ -178,6 +178,9 @@ const weightIncrementStepStorageKey = "pelsmasher.weightIncrementStep";
 const weightStepChoices = [0.5, 1, 2.5, 5, 10, 25];
 const maxWeight = 300;
 const exerciseWeightStepsStorageKey = "pelsmasher.exerciseWeightSteps";
+const restSignalStorageKey = "pelsmasher.restSignal";
+const restSignalFileStorageKey = "pelsmasher.restSignalFile";
+const maxRestSignalFileBytes = 1024 * 1024;
 const customGroupsStorageKey = "pelsmasher.customMuscleGroups";
 const hiddenMuscleGroupsStorageKey = "pelsmasher.hiddenMuscleGroups";
 const muscleGroupOverridesStorageKey = "pelsmasher.muscleGroupOverrides";
@@ -1289,6 +1292,98 @@ function playPickerClick() {
   }
 }
 
+type RestSignal = "chime" | "gong" | "bell" | "custom" | "off";
+
+const restSignals: Array<{ id: RestSignal; label: string }> = [
+  { id: "chime", label: "Chime" },
+  { id: "gong", label: "Gong" },
+  { id: "bell", label: "Bell" },
+  { id: "custom", label: "My sound" },
+  { id: "off", label: "Off" }
+];
+
+export function readRestSignal(): RestSignal {
+  const stored = window.localStorage.getItem(restSignalStorageKey);
+  return restSignals.find((signal) => signal.id === stored)?.id ?? "chime";
+}
+
+function getAudioContext() {
+  const AudioContextConstructor =
+    window.AudioContext ??
+    (window as Window & { webkitAudioContext?: typeof AudioContext })
+      .webkitAudioContext;
+
+  if (!AudioContextConstructor) return null;
+
+  pickerAudioContext ??= new AudioContextConstructor();
+  if (pickerAudioContext.state === "suspended") {
+    void pickerAudioContext.resume();
+  }
+
+  return pickerAudioContext;
+}
+
+// Partials of a struck object: [frequency, loudness, how fast it dies away].
+const gongPartials = [
+  [110, 0.3, 1], [164, 0.2, 1.3], [247, 0.15, 1.8], [331, 0.1, 2.2]
+];
+const bellPartials = [[820, 0.22, 5], [1230, 0.13, 5], [2140, 0.08, 5]];
+
+function playStrikes(context: AudioContext, partials: number[][], offsets: number[]) {
+  for (const offset of offsets) {
+    for (const [frequency, loudness, decay] of partials) {
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      const start = context.currentTime + offset;
+      const length = 4 / decay;
+
+      oscillator.frequency.setValueAtTime(frequency, start);
+      gain.gain.setValueAtTime(loudness, start);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + length);
+      oscillator.connect(gain);
+      gain.connect(context.destination);
+      oscillator.start(start);
+      oscillator.stop(start + length);
+    }
+  }
+}
+
+// The user's own file, kept on this device only as a data URL.
+async function playOwnSound(context: AudioContext, dataUrl: string) {
+  const binary = window.atob(dataUrl.slice(dataUrl.indexOf(",") + 1));
+  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+  const source = context.createBufferSource();
+
+  source.buffer = await context.decodeAudioData(bytes.buffer);
+  source.connect(context.destination);
+  source.start();
+}
+
+export function playRestSignal(signal = readRestSignal()) {
+  if (signal === "off") return;
+
+  try {
+    const context = getAudioContext();
+    if (!context) return;
+
+    const ownSound = window.localStorage.getItem(restSignalFileStorageKey);
+
+    if (signal === "gong") playStrikes(context, gongPartials, [0]);
+    else if (signal === "bell") playStrikes(context, bellPartials, [0, 0.28, 0.56]);
+    else if (signal === "custom" && ownSound) {
+      void playOwnSound(context, ownSound).catch(playSmashCueSound);
+      return;
+    } else {
+      playSmashCueSound();
+      return;
+    }
+
+    if (navigator.vibrate) navigator.vibrate([30, 30, 60]);
+  } catch {
+    // Audio feedback is progressive enhancement.
+  }
+}
+
 function playSmashCueSound() {
   try {
     const AudioContextConstructor =
@@ -2260,6 +2355,8 @@ function App() {
   const [restEndsAt, setRestEndsAt] = useState<number | null>(null);
   const [restRemainingSeconds, setRestRemainingSeconds] = useState(0);
   const [smashCueActive, setSmashCueActive] = useState(false);
+  const [restSignal, setRestSignal] = useState(readRestSignal);
+  const [restSignalMessage, setRestSignalMessage] = useState("");
   const [restDurationSeconds, setRestDurationSeconds] = useState(() =>
     readRestDurationSeconds()
   );
@@ -2929,7 +3026,7 @@ function App() {
       if (remainingSeconds === 0) {
         setRestEndsAt(null);
         setSmashCueActive(true);
-        playSmashCueSound();
+        playRestSignal();
       }
     }
 
@@ -3483,12 +3580,47 @@ function App() {
     setSmashCueActive(false);
   }
 
+  function chooseRestSignal(signal: RestSignal) {
+    window.localStorage.setItem(restSignalStorageKey, signal);
+    setRestSignal(signal);
+    playRestSignal(signal);
+  }
+
+  function handleOwnSoundFile(file: File | undefined) {
+    if (!file) return;
+
+    if (file.size > maxRestSignalFileBytes) {
+      setRestSignalMessage("The file is over 1 MB. Pick a shorter one.");
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        window.localStorage.setItem(restSignalFileStorageKey, String(reader.result));
+      } catch {
+        setRestSignalMessage("Not enough space on this device for the file.");
+        return;
+      }
+      setRestSignalMessage(`My sound: ${file.name}`);
+      chooseRestSignal("custom");
+    };
+    reader.readAsDataURL(file);
+  }
+
   function logExerciseSet() {
     if (!activeExercise) return;
 
     if (editingSetId) {
       saveEditedSet();
       return;
+    }
+
+    // Browsers only let sound start after a tap: wake audio for the rest signal.
+    try {
+      getAudioContext();
+    } catch {
+      // No sound on this device.
     }
 
     const loggedSet: LoggedExerciseSet = {
@@ -5265,6 +5397,38 @@ function App() {
                 <Plus size={16} strokeWidth={3} />
               </button>
             </div>
+          </div>
+
+          <div className="settings-signal">
+            <strong>Rest signal</strong>
+            <small>Plays when it is time for the next set</small>
+            <div role="group" aria-label="Rest signal">
+              {restSignals.map(({ id, label }) =>
+                id === "custom" &&
+                !window.localStorage.getItem(restSignalFileStorageKey) ? null : (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={restSignal === id}
+                    onClick={() => chooseRestSignal(id)}
+                  >
+                    {label}
+                  </button>
+                )
+              )}
+            </div>
+            <label>
+              Pick my own file
+              <input
+                type="file"
+                accept="audio/*"
+                onChange={(event) => {
+                  handleOwnSoundFile(event.target.files?.[0]);
+                  event.target.value = "";
+                }}
+              />
+            </label>
+            {restSignalMessage ? <small role="status">{restSignalMessage}</small> : null}
           </div>
 
           <div className="settings-row">
