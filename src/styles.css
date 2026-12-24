@@ -1138,6 +1138,10 @@ h1 {
   width: 100%;
   height: auto;
   display: grid;
+  /* A button centres its content: without this every card got its own indent. */
+  grid-template-columns: minmax(0, 1fr);
+  justify-content: stretch;
+  justify-items: stretch;
   gap: 8px;
   padding: 13px 0;
   border: none;
@@ -3665,3 +3669,23 @@ h1 {
   color: var(--ink);
   font: 500 16px var(--font-ui);
 }
+
+.past-workout-actions { display: grid; gap: 10px; }
+.past-workout-actions ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.past-workout-actions li { display: grid; gap: 6px; }
+.past-set-row { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 13px; }
+.past-workout-actions button,
+.past-workout-actions input {
+  min-height: 44px;
+  border: 1px solid var(--stroke-strong);
+  border-radius: 12px;
+  background: none;
+  color: inherit;
+  font: 600 14px var(--font-ui);
+}
+.past-workout-actions input { width: 0; flex: 1; text-align: center; color: #fff; font-size: 16px; }
+.past-set-row button { padding: 0 10px; }
+.past-workout-actions button:disabled { opacity: 0.4; }
+.past-workout-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.past-workout-buttons .is-danger { color: #ff6b6b; }
+.past-workout-actions p { margin: 0; color: #ff6b6b; font-size: 13px; }

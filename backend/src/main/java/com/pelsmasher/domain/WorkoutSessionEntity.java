@@ -161,6 +161,10 @@ public class WorkoutSessionEntity {
         this.light = light;
     }
 
+    public void setTotalSets(int totalSets) {
+        this.totalSets = totalSets;
+    }
+
     public void addLoggedSet(LoggedSetEntity loggedSet) {
         loggedSets.add(loggedSet);
     }

@@ -80,6 +80,13 @@ public class LoggedSetEntity {
         }
     }
 
+    public void update(int setNumber, BigDecimal weight, int reps, boolean working) {
+        this.setNumber = setNumber;
+        this.weight = weight;
+        this.reps = reps;
+        this.working = working;
+    }
+
     public String getId() {
         return id;
     }

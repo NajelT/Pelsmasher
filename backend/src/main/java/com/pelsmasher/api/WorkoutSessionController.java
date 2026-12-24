@@ -3,6 +3,7 @@ package com.pelsmasher.api;
 import com.pelsmasher.api.ApiDtos.CompleteWorkoutRequest;
 import com.pelsmasher.api.ApiDtos.CompleteWorkoutResponse;
 import com.pelsmasher.api.ApiDtos.LoggedSetResponse;
+import com.pelsmasher.api.ApiDtos.UpdateWorkoutSessionRequest;
 import com.pelsmasher.api.ApiDtos.WorkoutSessionResponse;
 import com.pelsmasher.api.ApiDtos.WorkoutSessionSummaryResponse;
 import com.pelsmasher.service.WorkoutSessionService;
@@ -10,7 +11,9 @@ import jakarta.validation.Valid;
 import java.time.Instant;
 import java.util.List;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -38,6 +41,20 @@ public class WorkoutSessionController {
     @GetMapping("/workout-sessions")
     List<WorkoutSessionSummaryResponse> listSessions(@RequestParam("since") String since) {
         return workoutSessionService.listSessionsSince(Instant.parse(since));
+    }
+
+    @PatchMapping("/workout-sessions/{id}")
+    WorkoutSessionResponse updateSession(
+        @PathVariable String id,
+        @Valid @RequestBody UpdateWorkoutSessionRequest request
+    ) {
+        return workoutSessionService.updateSession(id, request);
+    }
+
+    @DeleteMapping("/workout-sessions/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void deleteSession(@PathVariable String id) {
+        workoutSessionService.deleteSession(id);
     }
 
     @GetMapping("/training-options/{trainingOptionId}/history")

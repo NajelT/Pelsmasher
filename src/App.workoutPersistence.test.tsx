@@ -13,11 +13,17 @@ function workout(id: string): CompletedWorkoutPayload {
   return {
     completedAt: "2026-12-24T10:30:00.000Z",
     durationSeconds: 1800,
-    exerciseResults: [],
+    exerciseResults: [
+      {
+        exerciseId: "e1",
+        exerciseName: "Bench press",
+        sets: [{ exerciseId: "e1", id: `${id}-1`, performedAt: "2026-12-24T10:10:00.000Z", reps: 8, weight: 80 }]
+      }
+    ],
     id,
     muscleGroupId: "chest",
     startedAt: "2026-12-24T10:00:00.000Z",
-    totalSets: 0,
+    totalSets: 1,
     workoutSetId: "option-1",
     workoutSetName: "Push"
   };
@@ -45,6 +51,18 @@ describe("workout persistence", () => {
     );
 
     expect(readPendingWorkouts().map((entry) => entry.workout.id)).toEqual(["old"]);
+  });
+
+  test("drops a queued workout without sets instead of sending it", async () => {
+    signIn();
+    queuePendingWorkout({ ...workout("empty"), exerciseResults: [], totalSets: 0 }, user.id);
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => json([]));
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<App />);
+
+    await waitFor(() => expect(readPendingWorkouts()).toEqual([]));
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
   });
 
   test("sends all queued workouts and keeps the rejected one", async () => {

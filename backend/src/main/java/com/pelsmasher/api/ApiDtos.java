@@ -4,6 +4,7 @@ import com.pelsmasher.domain.MuscleKey;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.DecimalMax;
@@ -164,6 +165,19 @@ public final class ApiDtos {
         @PositiveOrZero int totalSets,
         @Valid List<ExerciseResultRequest> exerciseResults,
         Boolean light
+    ) {
+    }
+
+    public record UpdateLoggedSetRequest(
+        @NotBlank String id,
+        @NotNull @PositiveOrZero @Digits(integer = 4, fraction = 2) BigDecimal weight,
+        @PositiveOrZero int reps,
+        boolean working
+    ) {
+    }
+
+    public record UpdateWorkoutSessionRequest(
+        @NotEmpty List<@Valid UpdateLoggedSetRequest> sets
     ) {
     }
 

@@ -2365,6 +2365,176 @@ export function hasHistory(exercise: ApiExercise | undefined) {
   return Boolean(exercise?.lastHeavy?.sets.length || exercise?.lastLight?.sets.length);
 }
 
+export type EditedSet = {
+  id: string;
+  reps: number;
+  weight: number;
+  working: boolean;
+};
+
+export function PastWorkoutActions({
+  sets,
+  onSave,
+  onDelete
+}: {
+  sets: ApiLoggedSet[];
+  onSave: (sets: EditedSet[]) => Promise<void>;
+  onDelete: () => Promise<void>;
+}) {
+  const [drafts, setDrafts] = useState<
+    | { id: string; name: string; reps: string; weight: string; working: boolean }[]
+    | null
+  >(null);
+  const [isDeleteArmed, setDeleteArmed] = useState(false);
+  const [isBusy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  async function run(action: () => Promise<void>) {
+    setBusy(true);
+    setMessage("");
+    try {
+      await action();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not change the workout");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function startEditing() {
+    setDeleteArmed(false);
+    setMessage("");
+    // Sets of one exercise stay together, also after supersets.
+    const names = [...new Set(sets.map((set) => set.exerciseName))];
+    setDrafts(
+      names.flatMap((name) =>
+        sets
+          .filter((set) => set.exerciseName === name)
+          .map((set) => ({
+            id: set.id,
+            name,
+            reps: String(set.reps),
+            weight: String(set.weight),
+            working: set.working !== false
+          }))
+      )
+    );
+  }
+
+  function change(id: string, patch: { reps?: string; weight?: string; working?: boolean }) {
+    setDrafts(
+      (current) =>
+        current?.map((draft) => (draft.id === id ? { ...draft, ...patch } : draft)) ?? null
+    );
+  }
+
+  function save() {
+    if (!drafts) return;
+
+    const edited = drafts.map((draft) => ({
+      id: draft.id,
+      reps: Number(draft.reps),
+      weight: Number(draft.weight.replace(",", ".")),
+      working: draft.working
+    }));
+    const isValid = edited.every(
+      (set, index) =>
+        drafts[index].weight.trim() !== "" &&
+        drafts[index].reps.trim() !== "" &&
+        set.weight >= 0 &&
+        Number.isInteger(set.reps) &&
+        set.reps >= 0
+    );
+    if (!isValid) {
+      setMessage("Enter weight and whole reps for every set");
+      return;
+    }
+
+    void run(async () => {
+      await onSave(edited);
+      setDrafts(null);
+    });
+  }
+
+  return (
+    <div className="past-workout-actions">
+      {drafts ? (
+        <>
+          <ul>
+            {drafts.map((draft, index) => {
+              const number = drafts
+                .slice(0, index + 1)
+                .filter((entry) => entry.name === draft.name).length;
+              const label = `${draft.name} set ${number}`;
+
+              return (
+                <li key={draft.id}>
+                  {number === 1 ? <strong>{draft.name}</strong> : null}
+                  <div className="past-set-row">
+                    <span>{number}</span>
+                    <input
+                      aria-label={`${label} weight`}
+                      inputMode="decimal"
+                      value={draft.weight}
+                      onChange={(event) => change(draft.id, { weight: event.target.value })}
+                    />
+                    <span>kg ×</span>
+                    <input
+                      aria-label={`${label} reps`}
+                      inputMode="numeric"
+                      value={draft.reps}
+                      onChange={(event) => change(draft.id, { reps: event.target.value })}
+                    />
+                    <button
+                      type="button"
+                      aria-label={`${label} warm-up`}
+                      aria-pressed={!draft.working}
+                      onClick={() => change(draft.id, { working: !draft.working })}
+                    >
+                      {draft.working ? "Working" : "Warm-up"}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${label}`}
+                      disabled={drafts.length === 1}
+                      onClick={() => setDrafts(drafts.filter((entry) => entry.id !== draft.id))}
+                    >
+                      <X size={16} strokeWidth={3} />
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="past-workout-buttons">
+            <button type="button" disabled={isBusy} onClick={() => setDrafts(null)}>
+              Cancel
+            </button>
+            <button type="button" disabled={isBusy} onClick={save}>
+              Save changes
+            </button>
+          </div>
+        </>
+      ) : (
+        <div className="past-workout-buttons">
+          <button type="button" disabled={isBusy} onClick={startEditing}>
+            Edit sets
+          </button>
+          <button
+            className="is-danger"
+            type="button"
+            disabled={isBusy}
+            onClick={() => (isDeleteArmed ? void run(onDelete) : setDeleteArmed(true))}
+          >
+            {isDeleteArmed ? "Tap again to delete" : "Delete workout"}
+          </button>
+        </div>
+      )}
+      {message ? <p role="alert">{message}</p> : null}
+    </div>
+  );
+}
+
 function HistoryMark() {
   return (
     <span className="exercise-history-mark" role="img" aria-label="Has history">
@@ -2605,6 +2775,43 @@ function App() {
     }
   }
 
+  async function refreshAfterWorkoutChange(session: ApiWorkoutSession) {
+    setProgressSelectedDay(null);
+    await Promise.all([
+      refreshTrainingOptionHistory(session.workoutSetId),
+      refreshWorkoutSetsForGroup(session.muscleGroupId),
+      loadKnownExercises(),
+      isProgressOpen ? openProgress() : undefined
+    ]);
+  }
+
+  async function savePastWorkoutSets(sets: EditedSet[]) {
+    if (!viewedWorkout) return;
+
+    const { session, workoutSet, history } = viewedWorkout;
+    const updated = await apiRequest<ApiWorkoutSession>(
+      `/workout-sessions/${session.id}`,
+      { body: JSON.stringify({ sets }), method: "PATCH" }
+    );
+    viewPastSessionStats(
+      updated,
+      workoutSet,
+      history.map((entry) => (entry.id === updated.id ? updated : entry))
+    );
+    await refreshAfterWorkoutChange(updated);
+  }
+
+  async function deletePastWorkout() {
+    if (!viewedWorkout) return;
+
+    const { session } = viewedWorkout;
+    await apiRequest(`/workout-sessions/${session.id}`, { method: "DELETE" });
+    removePendingWorkout(session.id);
+    setViewedWorkout(null);
+    setWorkoutAnalytics(null);
+    await refreshAfterWorkoutChange(session);
+  }
+
   async function openProgress() {
     setIsProgressOpen(true);
     setIsProgressLoading(true);
@@ -2702,6 +2909,12 @@ function App() {
     restoredWorkout?.startedAt ?? null
   );
   const [workoutElapsedSeconds, setWorkoutElapsedSeconds] = useState(0);
+  // Set while the results screen shows a saved workout, which can be changed.
+  const [viewedWorkout, setViewedWorkout] = useState<{
+    history: ApiWorkoutSession[];
+    session: ApiWorkoutSession;
+    workoutSet: WorkoutSet;
+  } | null>(null);
   const [workoutAnalytics, setWorkoutAnalytics] =
     useState<WorkoutAnalytics | null>(null);
   const [shareStatus, setShareStatus] = useState("");
@@ -2720,6 +2933,7 @@ function App() {
     setSelectedGroupId(null);
     setSelectedWorkoutSetId(null);
     setWorkoutAnalytics(null);
+    setViewedWorkout(null);
     setIsSettingsOpen(false);
     setIsProgressOpen(false);
     setProgressSessions([]);
@@ -2812,6 +3026,7 @@ function App() {
     setSelectedGroupId(null);
     setSelectedWorkoutSetId(null);
     setWorkoutAnalytics(null);
+    setViewedWorkout(null);
     setIsSettingsOpen(false);
     setIsProgressOpen(false);
     setProgressSessions([]);
@@ -3000,6 +3215,11 @@ function App() {
     try {
       for (const { userId, workout } of readPendingWorkouts()) {
         if (userId && userId !== authUser.id) continue;
+        // Queued before empty workouts stopped being saved; the server rejects them.
+        if (!workout.exerciseResults.some((result) => result.sets.length > 0)) {
+          removePendingWorkout(workout.id);
+          continue;
+        }
 
         try {
           await syncCompletedWorkout(workout);
@@ -3471,6 +3691,7 @@ function App() {
     setRestRemainingSeconds(0);
     setSmashCueActive(false);
     setWorkoutAnalytics(null);
+    setViewedWorkout(null);
     void loadKnownExercises();
   }
 
@@ -3533,7 +3754,9 @@ function App() {
   async function finishWorkout() {
     const completedWorkout = buildCompletedWorkoutPayload();
 
-    if (completedWorkout) {
+    // Without a single set there is nothing to keep: the workout is just cancelled.
+    if (completedWorkout && completedWorkout.totalSets > 0) {
+      setViewedWorkout(null);
       // The same "previous" sets the workout showed, shaped like a past session.
       const previousSets = Object.values(workoutBaselineSets)
         .flat()
@@ -3588,6 +3811,7 @@ function App() {
             .find((entry) => Boolean(entry.light) === Boolean(session.light));
     const completedWorkout = buildCompletedWorkoutPayloadFromSession(session);
 
+    setViewedWorkout({ history, session, workoutSet });
     setWorkoutAnalytics(
       buildWorkoutAnalytics(completedWorkout, workoutSet, previousSession)
     );
@@ -4398,10 +4622,22 @@ function App() {
             ))}
           </div>
 
+          {viewedWorkout ? (
+            <PastWorkoutActions
+              key={viewedWorkout.session.id}
+              sets={viewedWorkout.session.sets}
+              onSave={savePastWorkoutSets}
+              onDelete={deletePastWorkout}
+            />
+          ) : null}
+
           <button
             className="summary-continue-button"
             type="button"
-            onClick={() => setWorkoutAnalytics(null)}
+            onClick={() => {
+              setViewedWorkout(null);
+              setWorkoutAnalytics(null);
+            }}
           >
             <Check size={23} strokeWidth={3} />
             Continue
@@ -4736,8 +4972,12 @@ function App() {
               type="button"
               onClick={finishWorkout}
             >
-              <Check size={23} strokeWidth={3} />
-              Finish workout
+              {totalLoggedSets > 0 ? (
+                <Check size={23} strokeWidth={3} />
+              ) : (
+                <X size={23} strokeWidth={3} />
+              )}
+              {totalLoggedSets > 0 ? "Finish workout" : "Cancel workout"}
             </button>
           </section>
           {countdownOverlay}

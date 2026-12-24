@@ -5,6 +5,8 @@ import com.pelsmasher.api.ApiDtos.CompleteWorkoutResponse;
 import com.pelsmasher.api.ApiDtos.ExerciseResultRequest;
 import com.pelsmasher.api.ApiDtos.LoggedSetRequest;
 import com.pelsmasher.api.ApiDtos.LoggedSetResponse;
+import com.pelsmasher.api.ApiDtos.UpdateLoggedSetRequest;
+import com.pelsmasher.api.ApiDtos.UpdateWorkoutSessionRequest;
 import com.pelsmasher.api.ApiDtos.WorkoutAnalyticsExerciseResponse;
 import com.pelsmasher.api.ApiDtos.WorkoutAnalyticsResponse;
 import com.pelsmasher.api.ApiDtos.WorkoutSessionResponse;
@@ -20,6 +22,8 @@ import com.pelsmasher.repository.WorkoutSessionRepository;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.Set;
 import java.util.List;
 import java.util.stream.Collectors;
 import java.util.Map;
@@ -60,6 +64,9 @@ public class WorkoutSessionService {
         TrainingOptionEntity trainingOption = trainingOptions.findById(request.workoutSetId())
             .filter(option -> userId.equals(option.getUserId()))
             .orElseThrow(() -> new NotFoundException("Training option not found: " + request.workoutSetId()));
+        if (safeList(request.exerciseResults()).stream().allMatch(result -> safeList(result.sets()).isEmpty())) {
+            throw new IllegalArgumentException("A workout without sets is not saved");
+        }
         // The phone says which kind the workout was: the option may have changed while it waited to sync.
         boolean light = request.light() == null ? trainingOption.isLight() : request.light();
         Map<String, List<LoggedSetEntity>> previousSetsByExercise = loggedSets
@@ -110,6 +117,49 @@ public class WorkoutSessionService {
             sessionResponse,
             buildAnalytics(savedSession, trainingOption, previousSetsByExercise)
         );
+    }
+
+    /** The listed sets take the new values; the ones left out are removed. */
+    @Transactional
+    public WorkoutSessionResponse updateSession(String id, UpdateWorkoutSessionRequest request) {
+        WorkoutSessionEntity session = ownSession(id);
+        Map<String, UpdateLoggedSetRequest> changes = request.sets()
+            .stream()
+            .collect(Collectors.toMap(UpdateLoggedSetRequest::id, set -> set));
+        Set<String> knownIds = session.getLoggedSets()
+            .stream()
+            .map(LoggedSetEntity::getId)
+            .collect(Collectors.toSet());
+        if (!knownIds.containsAll(changes.keySet())) {
+            throw new NotFoundException("Set not found in workout: " + id);
+        }
+
+        session.getLoggedSets().removeIf(set -> !changes.containsKey(set.getId()));
+        Map<String, Integer> setNumbers = new HashMap<>();
+        session.getLoggedSets()
+            .stream()
+            .sorted(Comparator.comparing(LoggedSetEntity::getSetNumber))
+            .forEach(set -> {
+                UpdateLoggedSetRequest change = changes.get(set.getId());
+                int setNumber = setNumbers.merge(set.getExerciseId(), 1, Integer::sum);
+                set.update(setNumber, change.weight(), change.reps(), change.working());
+            });
+        session.setTotalSets(session.getLoggedSets().size());
+
+        return toResponse(session);
+    }
+
+    @Transactional
+    public void deleteSession(String id) {
+        workoutSessions.delete(ownSession(id));
+    }
+
+    private WorkoutSessionEntity ownSession(String id) {
+        String userId = localUserService.ensureLocalUser().getId();
+
+        return workoutSessions.findById(id)
+            .filter(session -> userId.equals(session.getUserId()))
+            .orElseThrow(() -> new NotFoundException("Workout not found: " + id));
     }
 
     @Transactional(readOnly = true)
