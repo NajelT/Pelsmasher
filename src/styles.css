@@ -3689,3 +3689,7 @@ h1 {
 .past-workout-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .past-workout-buttons .is-danger { color: #ff6b6b; }
 .past-workout-actions p { margin: 0; color: #ff6b6b; font-size: 13px; }
+/* Editing a saved workout: a working set is green, as on the record screen. */
+.past-set-row button[aria-pressed="false"] { border-color: var(--acid); color: var(--acid); }
+/* Same width for every set number, so the fields line up. */
+.past-set-row span:first-child { min-width: 1ch; font-variant-numeric: tabular-nums; }
