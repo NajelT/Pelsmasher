@@ -1,6 +1,5 @@
 import {
   ChangeEvent,
-  CSSProperties,
   FormEvent,
   Fragment,
   PointerEvent as ReactPointerEvent,
@@ -34,10 +33,6 @@ import {
   X,
   Zap
 } from "lucide-react";
-import flameAtlas from "./assets/fx/flame-atlas.webp";
-import flameStill from "./assets/fx/flame-still.webp";
-import weldAtlas from "./assets/fx/weld-atlas.webp";
-import { Flipbook } from "./Flipbook";
 import {
   ApiAuthResponse,
   ApiAuthUser,
@@ -1817,73 +1812,6 @@ export function updateLoggedSet<T extends { id: string; reps: number; weight: nu
   const flag = working === undefined ? {} : { working };
   return sets.map((set) => (set.id === id ? { ...set, ...flag, reps, weight } : set));
 }
-
-// The welding arc: its place on the plate is how much of the rest has passed.
-function RestWeld({
-  durationSeconds,
-  endsAt
-}: {
-  durationSeconds: number;
-  endsAt: number | null;
-}) {
-  // Fixed on mount, so coming back to the screen does not restart the seam.
-  const [elapsedSeconds] = useState(() =>
-    endsAt ? Math.max(0, durationSeconds - (endsAt - Date.now()) / 1000) : 0
-  );
-
-  return (
-    <span
-      className="rest-timer-fill"
-      style={{
-        animationDelay: `-${elapsedSeconds}s`,
-        animationDuration: `${durationSeconds}s`
-      }}
-    >
-      <Flipbook
-        className="weld-burst"
-        columns={4}
-        frames={16}
-        intervalMs={70}
-        rows={4}
-        src={weldAtlas}
-        wild
-      />
-      {weldSparks.map(([x, y, seconds], index) => (
-        <i
-          className="weld-spark"
-          key={index}
-          // Each flight goes somewhere new.
-          onAnimationIteration={(event) => {
-            const spread = () => 0.5 + Math.random();
-            event.currentTarget.style.setProperty("--x", `${x * spread()}px`);
-            event.currentTarget.style.setProperty("--y", `${y * spread()}px`);
-          }}
-          style={
-            {
-              "--x": `${x}px`,
-              "--y": `${y}px`,
-              animationDelay: `-${index * 0.13}s`,
-              animationDuration: `${seconds}s`
-            } as CSSProperties
-          }
-        />
-      ))}
-    </span>
-  );
-}
-
-// Where each loose spark lands, relative to the arc, and how long it flies.
-const weldSparks = [
-  [-64, 46, 0.7],
-  [-38, 68, 0.9],
-  [-92, 28, 0.8],
-  [-18, 54, 0.6],
-  [-52, -30, 0.55],
-  [26, 58, 0.75],
-  [-118, 56, 1.1],
-  [14, -34, 0.5],
-  [-74, 80, 1]
-];
 
 export function RecordedSetStrip({
   letter = "",
@@ -4853,30 +4781,20 @@ function App() {
                     <strong>{formatRestTime(restRemainingSeconds)}</strong>
                   </div>
                   <div className="rest-timer-bar" aria-hidden="true">
-                    <RestWeld
+                    <span
                       key={restEndsAt}
-                      durationSeconds={restDurationSeconds}
-                      endsAt={restEndsAt}
+                      className="rest-timer-fill"
+                      style={{ animationDuration: `${restDurationSeconds}s` }}
                     />
                   </div>
                 </div>
               ) : smashCueActive ? (
-                <>
-                  <div className="rest-timer-card is-welded" aria-hidden="true">
-                    <div>
-                      <span>Done</span>
-                    </div>
-                    <div className="rest-timer-bar">
-                      <span className="rest-timer-fill" />
-                    </div>
-                  </div>
-                  <div className="smash-cue" aria-live="assertive">
-                    <span className="smash-cue-inner">
-                      <Zap size={14} strokeWidth={3} aria-hidden="true" />
-                      <span>Next set waiting</span>
-                    </span>
-                  </div>
-                </>
+                <div className="smash-cue" aria-live="assertive">
+                  <span className="smash-cue-inner">
+                    <Zap size={14} strokeWidth={3} aria-hidden="true" />
+                    <span>Next set waiting</span>
+                  </span>
+                </div>
               ) : null}
 
               <div className="set-value-display" aria-label="Current set values">
@@ -4950,18 +4868,16 @@ function App() {
                     checked={isWorkingSet}
                     onChange={(event) => setWorkingChoice(event.target.checked)}
                   />
-                  {isWorkingSet ? (
-                    <Flipbook
-                      className="flame"
-                      columns={5}
-                      frames={15}
-                      intervalMs={90}
-                      rows={3}
-                      src={flameAtlas}
+                  <svg viewBox="0 0 32 32" aria-hidden="true">
+                    <path
+                      className="flame-outer"
+                      d="M16 2c1 6 9 9 9 18a9 9 0 0 1-18 0c0-4 2-7 4-9 0 3 1 4 3 5-1-5 0-10 2-14z"
                     />
-                  ) : (
-                    <img className="flame is-out" src={flameStill} alt="" />
-                  )}
+                    <path
+                      className="flame-core"
+                      d="M16 16c1 3 5 5 5 8.5a5 5 0 0 1-10 0c0-2.500 2-3.500 2.500-5 .500 1.500 1 2 2 2.500-.500-2 0-4 .500-6z"
+                    />
+                  </svg>
                   <span aria-hidden="true">{isWorkingSet ? "Working" : "Warm-up"}</span>
                 </label>
                 <button
