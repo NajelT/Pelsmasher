@@ -186,7 +186,12 @@ export async function apiRequest<T>(
       parsedError = "";
     }
 
-    throw new Error(parsedError || detail || `API request failed: ${response.status}`);
+    // A 5xx without our JSON is the web server's HTML page: not something to show.
+    const fallback =
+      response.status >= 500
+        ? "Server unavailable"
+        : detail || `API request failed: ${response.status}`;
+    throw new Error(parsedError || fallback);
   }
 
   if (response.status === 204) {
