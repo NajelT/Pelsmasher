@@ -108,7 +108,7 @@ This means a user can create a new training option without losing historical pro
 
 A training option is heavy (default) or light. "Previous" and the results compare an exercise with its latest sets of the same kind, so a light week does not replace heavy numbers. Each finished workout keeps the kind it had.
 
-A logged set is a working set unless its "Working set" checkbox is switched off (a warm-up); the checkbox is on again for the next set. Totals and tonnage include every set. Working sets are also counted per muscle group (results, and this week against last on Progress), and "Strength up" compares only the best working set: more weight, or the same weight for more reps.
+The first two logged sets of an exercise are warm-ups by default and the following ones are working sets; the "Working set" checkbox changes it for one set. Totals and tonnage include every set. Working sets are also counted per muscle group (results, and this week against last on Progress), and "Strength up" compares only the best working set: more weight, or the same weight for more reps.
 
 The data model separates:
 

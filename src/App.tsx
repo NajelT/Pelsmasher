@@ -1801,6 +1801,12 @@ export function removeLoggedSet<T extends { id: string }>(sets: T[], id: string)
   return sets.filter((set) => set.id !== id);
 }
 
+const warmUpSetsByDefault = 2;
+
+export function isWorkingByDefault(loggedSetsCount: number) {
+  return loggedSetsCount >= warmUpSetsByDefault;
+}
+
 export function updateLoggedSet<T extends { id: string; reps: number; weight: number }>(
   sets: T[],
   id: string,
@@ -2709,8 +2715,9 @@ function App() {
   >(restoredWorkout?.logs ?? {});
   const [editingSetId, setEditingSetId] = useState<string | null>(null);
   // Back on after every set, so a forgotten warm-up mark does not hide working sets.
-  const [isWorkingSet, setIsWorkingSet] = useState(true);
-  const pickerBackupRef = useRef<{ reps: number; weight: number; working: boolean } | null>(
+  // null: not chosen by hand, the default follows the number of the set.
+  const [workingChoice, setWorkingChoice] = useState<boolean | null>(null);
+  const pickerBackupRef = useRef<{ reps: number; weight: number; working: boolean | null } | null>(
     null
   );
   const [weightValue, setWeightValue] = useState(80);
@@ -3192,6 +3199,9 @@ function App() {
   const activeExercise = activeWorkoutSet?.exercises.find(
     (exercise) => exercise.id === activeExerciseId
   );
+  const isWorkingSet =
+    workingChoice ??
+    isWorkingByDefault(activeExercise ? workoutLogs[activeExercise.id]?.length ?? 0 : 0);
   const activeExerciseIndex =
     activeWorkoutSet && activeExercise
       ? activeWorkoutSet.exercises.findIndex(
@@ -3926,13 +3936,14 @@ function App() {
   useEffect(() => {
     setEditingSetId(null);
     pickerBackupRef.current = null;
+    setWorkingChoice(null);
   }, [activeExerciseId]);
 
   function restorePickersAfterEdit() {
     const backup = pickerBackupRef.current;
     pickerBackupRef.current = null;
     setEditingSetId(null);
-    setIsWorkingSet(backup?.working ?? true);
+    setWorkingChoice(backup ? backup.working : null);
 
     if (backup) {
       setWeightValue(backup.weight);
@@ -3953,14 +3964,14 @@ function App() {
       pickerBackupRef.current = {
         reps: repValue,
         weight: weightValue,
-        working: isWorkingSet
+        working: workingChoice
       };
     }
 
     setEditingSetId(id);
     setWeightValue(set.weight);
     setRepValue(set.reps);
-    setIsWorkingSet(set.working !== false);
+    setWorkingChoice(set.working !== false);
   }
 
   function handleDeleteLoggedSet(id: string) {
@@ -4004,7 +4015,7 @@ function App() {
     const nextBaselineSet = baselineSets[exerciseLogs.length] ?? baselineSets[0];
 
     setActiveExerciseId(exercise.id);
-    setIsWorkingSet(true);
+    setWorkingChoice(null);
     setWeightValue(lastLoggedSet?.weight ?? nextBaselineSet?.weight ?? 80);
     setRepValue(lastLoggedSet?.reps ?? nextBaselineSet?.reps ?? 8);
     setSmashCueActive(false);
@@ -4096,7 +4107,7 @@ function App() {
       [activeExercise.id]: [...(logs[activeExercise.id] ?? []), loggedSet]
     }));
     setLastLoggedExerciseId(activeExercise.id);
-    setIsWorkingSet(true);
+    setWorkingChoice(null);
     setWeightValue((value) => clamp(value + activeWeightStep, 0, maxWeight));
 
     const hasSupersetPartnerNext =
@@ -4937,7 +4948,7 @@ function App() {
                     type="checkbox"
                     aria-label="Working set"
                     checked={isWorkingSet}
-                    onChange={(event) => setIsWorkingSet(event.target.checked)}
+                    onChange={(event) => setWorkingChoice(event.target.checked)}
                   />
                   {isWorkingSet ? (
                     <Flipbook
