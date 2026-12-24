@@ -2067,12 +2067,16 @@ export function buildBaselineSets(
   return baselineSets;
 }
 
-export function formatLastResult(exercise: ApiExercise | undefined) {
-  const sets = exercise?.lastPerformance?.sets ?? [];
-  if (sets.length === 0) return "";
+export function hasHistory(exercise: ApiExercise | undefined) {
+  return Boolean(exercise?.lastPerformance?.sets.length);
+}
 
-  const best = sets.reduce((top, set) => (set.weight > top.weight ? set : top));
-  return `${best.weight} × ${best.reps}`;
+function HistoryMark() {
+  return (
+    <span className="exercise-history-mark" role="img" aria-label="Has history">
+      <History size={14} strokeWidth={2.5} aria-hidden="true" />
+    </span>
+  );
 }
 
 function App() {
@@ -4628,15 +4632,14 @@ function App() {
                           <button
                             key={exercise.id}
                             type="button"
-                            aria-label={`Add existing exercise ${exercise.name}`}
+                            aria-label={`Add existing exercise ${exercise.name}${
+                              hasHistory(exercise) ? ", has history" : ""
+                            }`}
+                            className={hasHistory(exercise) ? "has-history" : undefined}
                             onClick={() => handleAddExistingExercise(exercise.name)}
                           >
+                            {hasHistory(exercise) ? <HistoryMark /> : null}
                             {exercise.name}
-                            {formatLastResult(exercise) ? (
-                              <em className="exercise-last-result">
-                                {formatLastResult(exercise)}
-                              </em>
-                            ) : null}
                           </button>
                         ))}
                       </div>
@@ -4674,20 +4677,16 @@ function App() {
                             onClick={() => toggleDraftSelection(exercise.name)}
                           >
                             {groupLetter ? <b>{groupLetter}</b> : null}
+                            {hasHistory(
+                              knownExercises.find(
+                                (known) =>
+                                  known.name.trim().toLowerCase() ===
+                                  exercise.name.trim().toLowerCase()
+                              )
+                            ) ? (
+                              <HistoryMark />
+                            ) : null}
                             {exercise.name}
-                            {(() => {
-                              const result = formatLastResult(
-                                knownExercises.find(
-                                  (known) =>
-                                    known.name.trim().toLowerCase() ===
-                                    exercise.name.trim().toLowerCase()
-                                )
-                              );
-
-                              return result ? (
-                                <em className="exercise-last-result">{result}</em>
-                              ) : null;
-                            })()}
                           </button>
                           {exercise.supersetGroup ? (
                             <button

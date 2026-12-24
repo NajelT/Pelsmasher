@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { buildBaselineSets, formatLastResult } from "./App";
+import { buildBaselineSets, hasHistory } from "./App";
 
 const set = (id: string, weight: number) => ({
   exerciseId: "bench",
@@ -46,9 +46,9 @@ describe("exercise history", () => {
     expect(baseline.new).toBeUndefined();
   });
 
-  test("shows the heaviest set of the last time, and nothing without history", () => {
-    expect(formatLastResult(known[0])).toBe("80 × 8");
-    expect(formatLastResult(known[1])).toBe("");
-    expect(formatLastResult(undefined)).toBe("");
+  test("marks only exercises that were performed", () => {
+    expect(hasHistory(known[0])).toBe(true);
+    expect(hasHistory(known[1])).toBe(false);
+    expect(hasHistory(undefined)).toBe(false);
   });
 });

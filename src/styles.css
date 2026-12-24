@@ -3416,7 +3416,7 @@ h1 {
   }
 }
 
-/* PLS-41: where "Previous" comes from, and the last result next to an exercise */
+/* Where "Previous" comes from, and the mark on exercises with history */
 .record-summary div:has(small) {
   flex-wrap: wrap;
 }
@@ -3428,9 +3428,13 @@ h1 {
   overflow-wrap: anywhere;
 }
 
-.exercise-last-result {
-  margin-left: 6px;
+.exercise-history-mark {
+  display: inline-flex;
+  margin-right: 6px;
   color: var(--acid);
-  font-style: normal;
-  white-space: nowrap;
+  vertical-align: -2px;
+}
+
+.option-dialog .exercise-suggestions button.has-history {
+  border-color: rgba(199, 255, 53, 0.55);
 }
