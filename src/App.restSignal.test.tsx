@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, test, vi } from "vitest";
-import App, { playRestSignal, readRestSignal } from "./App";
+import App, { playRestSignal, readOwnSounds, readRestSignal } from "./App";
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -16,26 +16,49 @@ test("Off creates no sound at all", () => {
   expect(audio).not.toHaveBeenCalled();
 });
 
-test("an own file is kept on the device, chosen and remembered", async () => {
+function openSettings() {
   window.localStorage.setItem("pelsmasher.authToken", "token");
   window.localStorage.setItem(
     "pelsmasher.authUser",
     JSON.stringify({ email: "test@example.com", id: "user-1", username: "ironmike" })
   );
-  render(<App />);
-  fireEvent.click(await screen.findByRole("button", { name: "Open settings" }));
-  const input = screen.getByLabelText("Pick my own file");
-
-  fireEvent.change(input, {
-    target: { files: [new File([new Uint8Array(1024 * 1024 + 1)], "long.mp3")] }
+  const view = render(<App />);
+  return screen.findByRole("button", { name: "Open settings" }).then((button) => {
+    fireEvent.click(button);
+    return view;
   });
-  expect(screen.getByText("The file is over 1 MB. Pick a shorter one.")).toBeTruthy();
+}
+
+test("several own files are kept on the device and the choice is remembered", async () => {
+  const first = await openSettings();
+
+  fireEvent.change(screen.getByLabelText("Pick my own files"), {
+    target: {
+      files: [
+        new File(["a"], "one.mp3"),
+        new File(["b"], "two.mp3"),
+        new File([new Uint8Array(1024 * 1024 + 1)], "long.mp3")
+      ]
+    }
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "two" }));
+
+  expect(screen.getByText("Files over 1 MB were skipped.")).toBeTruthy();
+  expect(readOwnSounds().map((sound) => sound.name)).toEqual(["one", "two"]);
+  first.unmount();
+
+  await openSettings();
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "two" }).getAttribute("aria-pressed")).toBe("true")
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: "Remove my sounds" }));
   expect(readRestSignal()).toBe("chime");
+});
 
-  fireEvent.change(input, {
-    target: { files: [new File(["beep"], "mine.mp3", { type: "audio/mpeg" })] }
-  });
+test("the single file picked earlier is still listed and chosen", () => {
+  window.localStorage.setItem("pelsmasher.restSignalFile", "data:audio/mpeg;base64,YQ==");
+  window.localStorage.setItem("pelsmasher.restSignal", "custom");
 
-  await waitFor(() => expect(readRestSignal()).toBe("custom"));
-  expect(screen.getByRole("button", { name: "My sound" }).getAttribute("aria-pressed")).toBe("true");
+  expect(readRestSignal()).toBe("own:My sound");
 });

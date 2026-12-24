@@ -3545,3 +3545,10 @@ h1 {
   height: 1px;
   opacity: 0;
 }
+
+.settings-signal [role="group"] button {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

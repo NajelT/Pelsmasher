@@ -179,7 +179,8 @@ const weightStepChoices = [0.5, 1, 2.5, 5, 10, 25];
 const maxWeight = 300;
 const exerciseWeightStepsStorageKey = "pelsmasher.exerciseWeightSteps";
 const restSignalStorageKey = "pelsmasher.restSignal";
-const restSignalFileStorageKey = "pelsmasher.restSignalFile";
+const singleOwnSoundStorageKey = "pelsmasher.restSignalFile";
+const ownSoundsStorageKey = "pelsmasher.ownSounds";
 const maxRestSignalFileBytes = 1024 * 1024;
 const customGroupsStorageKey = "pelsmasher.customMuscleGroups";
 const hiddenMuscleGroupsStorageKey = "pelsmasher.hiddenMuscleGroups";
@@ -1292,19 +1293,41 @@ function playPickerClick() {
   }
 }
 
-type RestSignal = "chime" | "gong" | "bell" | "custom" | "off";
+// A built-in signal id, or "own:<file name>" for one of the user's files.
+type RestSignal = string;
 
-const restSignals: Array<{ id: RestSignal; label: string }> = [
+const restSignals = [
   { id: "chime", label: "Chime" },
   { id: "gong", label: "Gong" },
   { id: "bell", label: "Bell" },
-  { id: "custom", label: "My sound" },
   { id: "off", label: "Off" }
 ];
 
+type OwnSound = { data: string; name: string };
+
+// The user's own files, kept on this device only as data URLs.
+export function readOwnSounds(): OwnSound[] {
+  try {
+    const stored = window.localStorage.getItem(ownSoundsStorageKey);
+    if (stored) return JSON.parse(stored) as OwnSound[];
+  } catch {
+    return [];
+  }
+
+  // The single file picked before several could be kept.
+  const single = window.localStorage.getItem(singleOwnSoundStorageKey);
+  return single ? [{ data: single, name: "My sound" }] : [];
+}
+
 export function readRestSignal(): RestSignal {
   const stored = window.localStorage.getItem(restSignalStorageKey);
-  return restSignals.find((signal) => signal.id === stored)?.id ?? "chime";
+  const own = readOwnSounds().map((sound) => `own:${sound.name}`);
+
+  if (stored === "custom" && own.length > 0) return own[0];
+
+  return [...restSignals.map((signal) => signal.id), ...own].find(
+    (id) => id === stored
+  ) ?? "chime";
 }
 
 function getAudioContext() {
@@ -1348,7 +1371,6 @@ function playStrikes(context: AudioContext, partials: number[][], offsets: numbe
   }
 }
 
-// The user's own file, kept on this device only as a data URL.
 async function playOwnSound(context: AudioContext, dataUrl: string) {
   const binary = window.atob(dataUrl.slice(dataUrl.indexOf(",") + 1));
   const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
@@ -1366,12 +1388,12 @@ export function playRestSignal(signal = readRestSignal()) {
     const context = getAudioContext();
     if (!context) return;
 
-    const ownSound = window.localStorage.getItem(restSignalFileStorageKey);
+    const ownSound = readOwnSounds().find((sound) => `own:${sound.name}` === signal);
 
     if (signal === "gong") playStrikes(context, gongPartials, [0]);
     else if (signal === "bell") playStrikes(context, bellPartials, [0, 0.28, 0.56]);
-    else if (signal === "custom" && ownSound) {
-      void playOwnSound(context, ownSound).catch(playSmashCueSound);
+    else if (ownSound) {
+      void playOwnSound(context, ownSound.data).catch(playSmashCueSound);
       return;
     } else {
       playSmashCueSound();
@@ -2357,6 +2379,7 @@ function App() {
   const [smashCueActive, setSmashCueActive] = useState(false);
   const [restSignal, setRestSignal] = useState(readRestSignal);
   const [restSignalMessage, setRestSignalMessage] = useState("");
+  const [ownSounds, setOwnSounds] = useState(readOwnSounds);
   const [restDurationSeconds, setRestDurationSeconds] = useState(() =>
     readRestDurationSeconds()
   );
@@ -3586,26 +3609,45 @@ function App() {
     playRestSignal(signal);
   }
 
-  function handleOwnSoundFile(file: File | undefined) {
-    if (!file) return;
+  function saveOwnSounds(sounds: OwnSound[]) {
+    window.localStorage.setItem(ownSoundsStorageKey, JSON.stringify(sounds));
+    window.localStorage.removeItem(singleOwnSoundStorageKey);
+    setOwnSounds(sounds);
+  }
 
-    if (file.size > maxRestSignalFileBytes) {
-      setRestSignalMessage("The file is over 1 MB. Pick a shorter one.");
+  async function handleOwnSoundFiles(files: File[]) {
+    const fitting = files.filter((file) => file.size <= maxRestSignalFileBytes);
+    const added = await Promise.all(
+      fitting.map(
+        (file) =>
+          new Promise<OwnSound>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () =>
+              resolve({ data: String(reader.result), name: file.name.replace(/\.[^.]+$/, "") });
+            reader.onerror = () => reject(reader.error);
+            reader.readAsDataURL(file);
+          })
+      )
+    );
+    setRestSignalMessage(
+      fitting.length < files.length ? "Files over 1 MB were skipped." : ""
+    );
+    if (added.length === 0) return;
+
+    const names = new Set(added.map((sound) => sound.name));
+    try {
+      saveOwnSounds([...readOwnSounds().filter((sound) => !names.has(sound.name)), ...added]);
+    } catch {
+      setRestSignalMessage("Not enough space on this device for these files.");
       return;
     }
+    chooseRestSignal(`own:${added[0].name}`);
+  }
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        window.localStorage.setItem(restSignalFileStorageKey, String(reader.result));
-      } catch {
-        setRestSignalMessage("Not enough space on this device for the file.");
-        return;
-      }
-      setRestSignalMessage(`My sound: ${file.name}`);
-      chooseRestSignal("custom");
-    };
-    reader.readAsDataURL(file);
+  function removeOwnSounds() {
+    saveOwnSounds([]);
+    setRestSignalMessage("");
+    setRestSignal(readRestSignal());
   }
 
   function logExerciseSet() {
@@ -5403,31 +5445,37 @@ function App() {
             <strong>Rest signal</strong>
             <small>Plays when it is time for the next set</small>
             <div role="group" aria-label="Rest signal">
-              {restSignals.map(({ id, label }) =>
-                id === "custom" &&
-                !window.localStorage.getItem(restSignalFileStorageKey) ? null : (
-                  <button
-                    key={id}
-                    type="button"
-                    aria-pressed={restSignal === id}
-                    onClick={() => chooseRestSignal(id)}
-                  >
-                    {label}
-                  </button>
-                )
-              )}
+              {[
+                ...restSignals,
+                ...ownSounds.map(({ name }) => ({ id: `own:${name}`, label: name }))
+              ].map(({ id, label }) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={restSignal === id}
+                  onClick={() => chooseRestSignal(id)}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
             <label>
-              Pick my own file
+              Pick my own files
               <input
                 type="file"
+                multiple
                 accept="audio/*"
                 onChange={(event) => {
-                  handleOwnSoundFile(event.target.files?.[0]);
+                  void handleOwnSoundFiles(Array.from(event.target.files ?? []));
                   event.target.value = "";
                 }}
               />
             </label>
+            {ownSounds.length > 0 ? (
+              <button type="button" onClick={removeOwnSounds}>
+                Remove my sounds
+              </button>
+            ) : null}
             {restSignalMessage ? <small role="status">{restSignalMessage}</small> : null}
           </div>
 
