@@ -99,6 +99,80 @@ class WorkoutSessionAnalyticsTests {
         assertThat(exerciseAnalyticsDiff(response, stringValue(thirdExercise, "name"))).isEqualByComparingTo("500");
     }
 
+    @Test
+    void warmUpSetsCountInTotalsButNotAsWorkingSetsOrStrength() throws Exception {
+        String token = registerAndToken();
+        String muscleGroupId = stringValue(firstItem(getJson("/api/muscle-groups", token)), "id");
+        Map<String, Object> option = getJson("/api/muscle-groups/" + muscleGroupId + "/training-options", token)
+            .getFirst();
+        List<Map<String, Object>> exercises = listValue(option, "exercises");
+        Map<String, Object> first = exercises.get(0);
+        Map<String, Object> second = exercises.get(1);
+
+        postWorkout(token, workout(muscleGroupId, option, "2026-08-20", List.of(
+            exerciseResult(first, List.of(
+                warmUp(40, 10), warmUp(40, 10),
+                working(80, 8), working(80, 8), working(80, 8)
+            )),
+            exerciseResult(second, List.of(warmUp(40, 20), working(80, 8)))
+        )))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.session.totalSets").value(7))
+            .andExpect(jsonPath("$.session.totalVolume").value(4160))
+            .andExpect(jsonPath("$.analytics.currentWorkingSets").value(4))
+            .andExpect(jsonPath("$.analytics.previousWorkingSets").value(0))
+            .andExpect(jsonPath("$.analytics.exercises[0].strengthGrew").value(false));
+
+        postWorkout(token, workout(muscleGroupId, option, "2026-08-24", List.of(
+            exerciseResult(first, List.of(working(80, 9))),
+            // Only the warm-up got heavier.
+            exerciseResult(second, List.of(warmUp(40, 25), working(80, 8)))
+        )))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.analytics.currentWorkingSets").value(2))
+            .andExpect(jsonPath("$.analytics.previousWorkingSets").value(4))
+            .andExpect(jsonPath("$.analytics.exercises[0].strengthGrew").value(true))
+            .andExpect(jsonPath("$.analytics.exercises[1].strengthGrew").value(false));
+
+        List<Map<String, Object>> history = getJson(
+            "/api/training-options/" + stringValue(option, "id") + "/history", token);
+        assertThat(listValue(history.get(1), "sets"))
+            .filteredOn(set -> Boolean.FALSE.equals(set.get("working")))
+            .hasSize(3);
+        List<Map<String, Object>> summaries = getJson("/api/workout-sessions?since=2026-08-01T00:00:00Z", token);
+        assertThat(summaries).extracting(summary -> summary.get("workingSets")).containsExactly(2, 4);
+    }
+
+    private static Map<String, Object> workout(
+        String muscleGroupId,
+        Map<String, Object> option,
+        String day,
+        List<Map<String, Object>> results
+    ) {
+        return Map.of(
+            "id", "working-" + UUID.randomUUID(),
+            "muscleGroupId", muscleGroupId,
+            "workoutSetId", stringValue(option, "id"),
+            "workoutSetName", stringValue(option, "name"),
+            "startedAt", day + "T10:00:00Z",
+            "completedAt", day + "T10:45:00Z",
+            "durationSeconds", 2700,
+            "totalSets", results.stream().mapToInt(result -> listValue(result, "sets").size()).sum(),
+            "exerciseResults", results
+        );
+    }
+
+    private static Map<String, Object> working(int weight, int reps) {
+        // No flag, as sent by app versions that predate warm-ups.
+        return set("set-" + UUID.randomUUID(), weight, reps, "2026-08-20T10:10:00Z");
+    }
+
+    private static Map<String, Object> warmUp(int weight, int reps) {
+        Map<String, Object> set = new java.util.HashMap<>(working(weight, reps));
+        set.put("working", false);
+        return set;
+    }
+
     private org.springframework.test.web.servlet.ResultActions postWorkout(
         String token,
         Map<String, Object> payload

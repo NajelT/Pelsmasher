@@ -1939,6 +1939,38 @@ h1 {
   letter-spacing: 0.5px;
 }
 
+.recorded-set-chip.is-warm-up {
+  opacity: 0.6;
+}
+
+.strength-up {
+  display: block;
+  color: #c7ff35;
+  font-style: normal;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.progress-working-sets {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.progress-working-sets li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+}
+
+.progress-working-sets .progress-working-sets-title {
+  font-size: 0.75rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  opacity: 0.6;
+}
+
 .recorded-set-strip {
   min-height: 0;
   display: flex;
@@ -2300,12 +2332,82 @@ h1 {
 }
 
 .recorder-actions .log-set-button {
-  flex: 1 1 100%;
+  flex: 1 1 0;
+}
+
+/* The working-set switch: a green flame that burns while the set counts. */
+.working-set-toggle {
+  position: relative;
+  display: flex;
+  flex: 0 0 76px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 60px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 16px;
+  color: rgba(255, 255, 255, 0.45);
+  font: 700 10px var(--font-ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.working-set-toggle svg {
+  width: 34px;
+  height: 34px;
+  overflow: visible;
+}
+
+.working-set-toggle path {
+  fill: rgba(255, 255, 255, 0.16);
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+
+.working-set-toggle:has(input:checked) {
+  border-color: var(--acid);
+  color: var(--acid);
+  box-shadow: 0 0 22px rgba(199, 255, 53, 0.3), inset 0 -14px 22px rgba(199, 255, 53, 0.16);
+}
+
+.working-set-toggle:has(input:focus-visible) {
+  outline: 2px solid var(--acid);
+  outline-offset: 2px;
+}
+
+.working-set-toggle input:checked ~ svg {
+  filter: drop-shadow(0 0 6px rgba(199, 255, 53, 0.85));
+}
+
+.working-set-toggle input:checked ~ svg .flame-outer {
+  fill: #6dea2a;
+  animation: flame-flicker 0.9s ease-in-out infinite alternate;
+}
+
+.working-set-toggle input:checked ~ svg .flame-core {
+  fill: #eaff9a;
+  animation: flame-flicker 0.55s ease-in-out infinite alternate-reverse;
+}
+
+@keyframes flame-flicker {
+  0% { transform: scale(1, 1) skewX(0deg); }
+  35% { transform: scale(0.94, 1.09) skewX(3deg); }
+  70% { transform: scale(1.05, 0.95) skewX(-3deg); }
+  100% { transform: scale(0.97, 1.05) skewX(1deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .working-set-toggle input:checked ~ svg path {
+    animation: none;
+  }
 }
 
 .recorder-actions .next-exercise-button,
 .recorder-actions .finish-workout-button {
-  flex: 1 1 auto;
+  flex: 1 1 100%;
 }
 
 .log-set-button {

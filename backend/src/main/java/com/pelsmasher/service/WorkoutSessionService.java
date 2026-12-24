@@ -24,11 +24,15 @@ import java.util.List;
 import java.util.stream.Collectors;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class WorkoutSessionService {
+
+    private static final Comparator<LoggedSetEntity> BY_STRENGTH =
+        Comparator.comparing(LoggedSetEntity::getWeight).thenComparingInt(LoggedSetEntity::getReps);
 
     private final WorkoutSessionRepository workoutSessions;
     private final LoggedSetRepository loggedSets;
@@ -92,7 +96,8 @@ public class WorkoutSessionService {
                     setNumber,
                     set.weight(),
                     set.reps(),
-                    set.performedAt()
+                    set.performedAt(),
+                    !Boolean.FALSE.equals(set.working())
                 ));
                 setNumber++;
             }
@@ -172,7 +177,8 @@ public class WorkoutSessionService {
             session.getMuscleGroup() == null ? "" : session.getMuscleGroup().getName(),
             session.getCompletedAt(),
             session.getTotalSets(),
-            sessionVolume(session)
+            sessionVolume(session),
+            workingSets(session.getLoggedSets())
         );
     }
 
@@ -209,7 +215,10 @@ public class WorkoutSessionService {
                     previousExerciseVolume,
                     currentExerciseVolume.subtract(previousExerciseVolume),
                     bestWeight(currentSets),
-                    bestWeight(previousSets)
+                    bestWeight(previousSets),
+                    workingSets(currentSets),
+                    workingSets(previousSets),
+                    strengthGrew(currentSets, previousSets)
                 );
             })
             .toList();
@@ -224,8 +233,27 @@ public class WorkoutSessionService {
             previousVolume,
             diff,
             buildVerdict(!allPreviousSets.isEmpty(), diff, exercises),
-            exercises
+            exercises,
+            workingSets(currentSession.getLoggedSets()),
+            workingSets(allPreviousSets)
         );
+    }
+
+    private static int workingSets(List<LoggedSetEntity> sets) {
+        return (int) sets.stream().filter(LoggedSetEntity::isWorking).count();
+    }
+
+    /** More weight on the best working set, or the same weight for more reps. Warm-ups never count. */
+    private static boolean strengthGrew(List<LoggedSetEntity> current, List<LoggedSetEntity> previous) {
+        Optional<LoggedSetEntity> best = bestWorkingSet(current);
+        Optional<LoggedSetEntity> previousBest = bestWorkingSet(previous);
+
+        return best.isPresent() && previousBest.isPresent()
+            && BY_STRENGTH.compare(best.get(), previousBest.get()) > 0;
+    }
+
+    private static Optional<LoggedSetEntity> bestWorkingSet(List<LoggedSetEntity> sets) {
+        return sets.stream().filter(LoggedSetEntity::isWorking).max(BY_STRENGTH);
     }
 
     private static String buildVerdict(
@@ -314,7 +342,8 @@ public class WorkoutSessionService {
             set.getWeight(),
             set.getReps(),
             setVolume(set),
-            set.getPerformedAt()
+            set.getPerformedAt(),
+            set.isWorking()
         );
     }
 

@@ -45,6 +45,9 @@ public class LoggedSetEntity {
     @Column(nullable = false)
     private Instant performedAt;
 
+    @Column(nullable = false)
+    private boolean working;
+
     protected LoggedSetEntity() {
     }
 
@@ -56,7 +59,8 @@ public class LoggedSetEntity {
         int setNumber,
         BigDecimal weight,
         int reps,
-        Instant performedAt
+        Instant performedAt,
+        boolean working
     ) {
         this.id = id;
         this.workoutSession = workoutSession;
@@ -66,6 +70,7 @@ public class LoggedSetEntity {
         this.weight = weight;
         this.reps = reps;
         this.performedAt = performedAt;
+        this.working = working;
     }
 
     @PrePersist
@@ -101,6 +106,10 @@ public class LoggedSetEntity {
 
     public int getReps() {
         return reps;
+    }
+
+    public boolean isWorking() {
+        return working;
     }
 
     public Instant getPerformedAt() {

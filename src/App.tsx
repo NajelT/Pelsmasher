@@ -109,6 +109,8 @@ type LoggedExerciseSet = {
   weight: number;
   reps: number;
   performedAt: string;
+  // Absent means a working set; only warm-ups are false.
+  working?: boolean;
   // Set on "previous" sets only: which workout they come from.
   source?: string;
   // "Previous" borrowed from the other kind of day; not used for comparison.
@@ -136,22 +138,27 @@ type WorkoutAnalyticsExercise = {
   currentBestWeight: number;
   currentSets: number;
   currentVolume: number;
+  currentWorkingSets: number;
   diff: number;
   name: string;
   previousBestWeight: number;
   previousSets: number;
   previousVolume: number;
+  previousWorkingSets: number;
+  strengthGrew: boolean;
 };
 
 export type WorkoutAnalytics = {
   completedAt: string;
   currentSets: number;
   currentVolume: number;
+  currentWorkingSets: number;
   diff: number;
   durationSeconds: number;
   exercises: WorkoutAnalyticsExercise[];
   previousSets: number;
   previousVolume: number;
+  previousWorkingSets: number;
   verdict: string;
   workoutSetName: string;
 };
@@ -639,8 +646,43 @@ function formatHistoryDateTime(value: string) {
   });
 }
 
-function formatSetResult(set: Pick<LoggedExerciseSet, "reps" | "weight">) {
-  return `${formatMetricValue(set.weight)} x ${set.reps}`;
+type StrengthSet = Pick<LoggedExerciseSet, "reps" | "weight" | "working">;
+
+function countWorkingSets(sets: StrengthSet[]) {
+  return sets.filter((set) => set.working !== false).length;
+}
+
+function bestWorkingSet(sets: StrengthSet[]) {
+  return sets
+    .filter((set) => set.working !== false)
+    .sort((a, b) => b.weight - a.weight || b.reps - a.reps)[0];
+}
+
+// More weight on the best working set, or the same weight for more reps.
+export function hasStrengthGrown(current: StrengthSet[], previous: StrengthSet[]) {
+  const best = bestWorkingSet(current);
+  const previousBest = bestWorkingSet(previous);
+
+  if (!best || !previousBest) return false;
+
+  return (
+    best.weight > previousBest.weight ||
+    (best.weight === previousBest.weight && best.reps > previousBest.reps)
+  );
+}
+
+// "12, previous 10, +2"; without working sets on both sides there is no difference.
+export function formatWorkingSets(current: number, previous: number) {
+  if (previous === 0) return String(current);
+  if (current === 0) return `0, previous ${previous}`;
+
+  const diff = current - previous;
+  return `${current}, previous ${previous}, ${diff > 0 ? "+" : ""}${diff}`;
+}
+
+function formatSetResult(set: StrengthSet) {
+  const result = `${formatMetricValue(set.weight)} x ${set.reps}`;
+  return set.working === false ? `${result} (warm-up)` : result;
 }
 
 function buildExerciseDisplayLabels(
@@ -747,7 +789,8 @@ export function buildCompletedWorkoutPayloadFromSession(
       exerciseName: set.exerciseName,
       weight: set.weight,
       reps: set.reps,
-      performedAt: set.performedAt
+      performedAt: set.performedAt,
+      working: set.working
     });
   }
 
@@ -809,11 +852,14 @@ export function buildWorkoutAnalytics(
       currentBestWeight: getBestWeight(currentExerciseSets),
       currentSets: currentExerciseSets.length,
       currentVolume: currentExerciseVolume,
+      currentWorkingSets: countWorkingSets(currentExerciseSets),
       diff: currentExerciseVolume - previousExerciseVolume,
       name: exercise.name,
       previousBestWeight: getBestWeight(previousExerciseSets),
       previousSets: previousExerciseSets.length,
-      previousVolume: previousExerciseVolume
+      previousVolume: previousExerciseVolume,
+      previousWorkingSets: countWorkingSets(previousExerciseSets),
+      strengthGrew: hasStrengthGrown(currentExerciseSets, previousExerciseSets)
     };
   });
   const improvedCount = exercises.filter((exercise) => exercise.diff > 0).length;
@@ -830,11 +876,15 @@ export function buildWorkoutAnalytics(
     completedAt: workout.completedAt,
     currentSets: workout.totalSets,
     currentVolume,
+    currentWorkingSets: countWorkingSets(
+      workout.exerciseResults.flatMap((result) => result.sets)
+    ),
     diff,
     durationSeconds: workout.durationSeconds,
     exercises,
     previousSets: previousSession?.totalSets ?? 0,
     previousVolume,
+    previousWorkingSets: countWorkingSets(previousSets),
     verdict,
     workoutSetName: workout.workoutSetName
   };
@@ -844,6 +894,7 @@ function buildWorkoutShareText(analytics: WorkoutAnalytics) {
   const lines = [
     `PELSMASHER · ${analytics.workoutSetName}`,
     `${formatVolume(analytics.currentVolume)} total volume, ${analytics.currentSets} sets`,
+    `Working sets: ${formatWorkingSets(analytics.currentWorkingSets, analytics.previousWorkingSets)}`,
     analytics.previousVolume > 0
       ? `${analytics.diff >= 0 ? "+" : ""}${formatVolume(analytics.diff)} vs last session`
       : "First logged session for this option",
@@ -874,7 +925,8 @@ function buildBaselineSetsFromSession(
         id: `baseline-${session.id}-${set.id}`,
         performedAt: set.performedAt,
         reps: set.reps,
-        weight: set.weight
+        weight: set.weight,
+        working: set.working
       }));
 
       if (sets.length > 0) {
@@ -1748,9 +1800,11 @@ export function updateLoggedSet<T extends { id: string; reps: number; weight: nu
   sets: T[],
   id: string,
   weight: number,
-  reps: number
+  reps: number,
+  working?: boolean
 ): T[] {
-  return sets.map((set) => (set.id === id ? { ...set, reps, weight } : set));
+  const flag = working === undefined ? {} : { working };
+  return sets.map((set) => (set.id === id ? { ...set, ...flag, reps, weight } : set));
 }
 
 export function RecordedSetStrip({
@@ -1764,7 +1818,7 @@ export function RecordedSetStrip({
   onDelete: (id: string) => void;
   onSelect: (id: string) => void;
   selectedId: string | null;
-  sets: Array<{ id: string; reps: number; weight: number }>;
+  sets: Array<{ id: string; reps: number; weight: number; working?: boolean }>;
 }) {
   if (sets.length === 0) {
     return (
@@ -1782,7 +1836,9 @@ export function RecordedSetStrip({
         return (
           <span
             key={set.id}
-            className={`recorded-set-chip${isSelected ? " is-selected" : ""}`}
+            className={`recorded-set-chip${isSelected ? " is-selected" : ""}${
+              set.working === false ? " is-warm-up" : ""
+            }`}
           >
             <button
               type="button"
@@ -1793,6 +1849,7 @@ export function RecordedSetStrip({
             >
               {index + 1}
               {letter}: {formatMetricValue(set.weight)} x {set.reps}
+              {set.working === false ? " · warm-up" : ""}
             </button>
             {isSelected ? (
               <button
@@ -2030,6 +2087,13 @@ export type WeekComparison = {
   verdict: string;
 };
 
+export type MuscleGroupWorkingSets = {
+  current: number;
+  muscleGroupId: string;
+  name: string;
+  previous: number;
+};
+
 export type TrendBucket = {
   label: string;
   volume: number;
@@ -2178,6 +2242,38 @@ export function buildWeekComparison(
   };
 }
 
+// Working sets of each muscle group trained this week or last week.
+export function buildWeeklyWorkingSets(
+  sessions: Array<
+    Pick<
+      ApiWorkoutSessionSummary,
+      "completedAt" | "muscleGroupId" | "muscleGroupName" | "workingSets"
+    >
+  >,
+  today: Date = new Date()
+): MuscleGroupWorkingSets[] {
+  const currentStart = startOfWeek(today);
+  const previousStart = addDays(currentStart, -7);
+  const nextStart = addDays(currentStart, 7);
+  const groups = new Map<string, MuscleGroupWorkingSets>();
+
+  for (const session of sessions) {
+    const completedAt = new Date(session.completedAt);
+    if (completedAt < previousStart || completedAt >= nextStart) continue;
+
+    const group = groups.get(session.muscleGroupId) ?? {
+      current: 0,
+      muscleGroupId: session.muscleGroupId,
+      name: session.muscleGroupName || "Workout",
+      previous: 0
+    };
+    group[completedAt >= currentStart ? "current" : "previous"] += session.workingSets ?? 0;
+    groups.set(session.muscleGroupId, group);
+  }
+
+  return [...groups.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
 export function buildTrendBuckets(
   dailyTotals: Map<string, DailyVolumeTotal>,
   mode: "month" | "quarter",
@@ -2257,7 +2353,8 @@ export function buildBaselineSets(
       performedAt: set.performedAt,
       reps: set.reps,
       source: `${kind}${last.workoutSetName} · ${date}`,
-      weight: set.weight
+      weight: set.weight,
+      working: set.working
     }));
   }
 
@@ -2369,7 +2466,11 @@ function App() {
     Record<string, LoggedExerciseSet[]>
   >(restoredWorkout?.logs ?? {});
   const [editingSetId, setEditingSetId] = useState<string | null>(null);
-  const pickerBackupRef = useRef<{ reps: number; weight: number } | null>(null);
+  // Back on after every set, so a forgotten warm-up mark does not hide working sets.
+  const [isWorkingSet, setIsWorkingSet] = useState(true);
+  const pickerBackupRef = useRef<{ reps: number; weight: number; working: boolean } | null>(
+    null
+  );
   const [weightValue, setWeightValue] = useState(80);
   const [repValue, setRepValue] = useState(8);
   const [finishedExerciseIds, setFinishedExerciseIds] = useState<string[]>(
@@ -3535,6 +3636,7 @@ function App() {
     const backup = pickerBackupRef.current;
     pickerBackupRef.current = null;
     setEditingSetId(null);
+    setIsWorkingSet(backup?.working ?? true);
 
     if (backup) {
       setWeightValue(backup.weight);
@@ -3552,12 +3654,17 @@ function App() {
     }
 
     if (editingSetId === null) {
-      pickerBackupRef.current = { reps: repValue, weight: weightValue };
+      pickerBackupRef.current = {
+        reps: repValue,
+        weight: weightValue,
+        working: isWorkingSet
+      };
     }
 
     setEditingSetId(id);
     setWeightValue(set.weight);
     setRepValue(set.reps);
+    setIsWorkingSet(set.working !== false);
   }
 
   function handleDeleteLoggedSet(id: string) {
@@ -3579,6 +3686,7 @@ function App() {
     const editedId = editingSetId;
     const weight = weightValue;
     const reps = repValue;
+    const working = isWorkingSet;
 
     setWorkoutLogs((logs) => ({
       ...logs,
@@ -3586,7 +3694,8 @@ function App() {
         logs[activeExercise.id] ?? [],
         editedId,
         weight,
-        reps
+        reps,
+        working
       )
     }));
     restorePickersAfterEdit();
@@ -3599,6 +3708,7 @@ function App() {
     const nextBaselineSet = baselineSets[exerciseLogs.length] ?? baselineSets[0];
 
     setActiveExerciseId(exercise.id);
+    setIsWorkingSet(true);
     setWeightValue(lastLoggedSet?.weight ?? nextBaselineSet?.weight ?? 80);
     setRepValue(lastLoggedSet?.reps ?? nextBaselineSet?.reps ?? 8);
     setSmashCueActive(false);
@@ -3681,7 +3791,8 @@ function App() {
       exerciseId: activeExercise.id,
       weight: weightValue,
       reps: repValue,
-      performedAt: new Date().toISOString()
+      performedAt: new Date().toISOString(),
+      working: isWorkingSet
     };
 
     setWorkoutLogs((logs) => ({
@@ -3689,6 +3800,7 @@ function App() {
       [activeExercise.id]: [...(logs[activeExercise.id] ?? []), loggedSet]
     }));
     setLastLoggedExerciseId(activeExercise.id);
+    setIsWorkingSet(true);
     setWeightValue((value) => clamp(value + activeWeightStep, 0, maxWeight));
 
     const hasSupersetPartnerNext =
@@ -4214,6 +4326,16 @@ function App() {
           </div>
 
           <div className="summary-verdict">
+            <span>Working sets</span>
+            <strong>
+              {formatWorkingSets(
+                workoutAnalytics.currentWorkingSets,
+                workoutAnalytics.previousWorkingSets
+              )}
+            </strong>
+          </div>
+
+          <div className="summary-verdict">
             <span>Verdict</span>
             <strong>{workoutAnalytics.verdict}</strong>
           </div>
@@ -4250,7 +4372,11 @@ function App() {
                   <span>
                     {exercise.currentSets} sets
                     {exercise.previousSets > 0 ? ` · previous ${exercise.previousSets}` : ""}
+                    {` · ${exercise.currentWorkingSets} working`}
                   </span>
+                  {exercise.strengthGrew ? (
+                    <em className="strength-up">Strength up</em>
+                  ) : null}
                 </div>
                 <div>
                   <b>{formatVolume(exercise.currentVolume)}</b>
@@ -4487,6 +4613,26 @@ function App() {
               </div>
 
               <div className="recorder-actions">
+                <label className="working-set-toggle">
+                  <input
+                    className="sr-only"
+                    type="checkbox"
+                    aria-label="Working set"
+                    checked={isWorkingSet}
+                    onChange={(event) => setIsWorkingSet(event.target.checked)}
+                  />
+                  <svg viewBox="0 0 32 32" aria-hidden="true">
+                    <path
+                      className="flame-outer"
+                      d="M16 2c1 6 9 9 9 18a9 9 0 0 1-18 0c0-4 2-7 4-9 0 3 1 4 3 5-1-5 0-10 2-14z"
+                    />
+                    <path
+                      className="flame-core"
+                      d="M16 16c1 3 5 5 5 8.5a5 5 0 0 1-10 0c0-2.500 2-3.500 2.500-5 .500 1.500 1 2 2 2.500-.500-2 0-4 .500-6z"
+                    />
+                  </svg>
+                  <span aria-hidden="true">{isWorkingSet ? "Working" : "Warm-up"}</span>
+                </label>
                 <button
                   className="log-set-button"
                   type="button"
@@ -5105,6 +5251,7 @@ function App() {
   if (isProgressOpen) {
     const calendarWeeks = buildCalendarMonthGrid(progressMonthCursor, progressDailyTotals);
     const weekComparison = buildWeekComparison(progressDailyTotals);
+    const weeklyWorkingSets = buildWeeklyWorkingSets(progressSessions);
     const trendBuckets = buildTrendBuckets(progressDailyTotals, progressTrendMode);
     const maxDayVolume = Math.max(
       1,
@@ -5183,6 +5330,17 @@ function App() {
                   </div>
                 </div>
                 <p className="progress-verdict">{weekComparison.verdict}</p>
+                {weeklyWorkingSets.length > 0 ? (
+                  <ul className="progress-working-sets" aria-label="Working sets this week">
+                    <li className="progress-working-sets-title">Working sets · this week</li>
+                    {weeklyWorkingSets.map((group) => (
+                      <li key={group.muscleGroupId}>
+                        <span>{group.name}</span>
+                        <strong>{formatWorkingSets(group.current, group.previous)}</strong>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
               </div>
 
               <div className="progress-calendar">
@@ -5281,7 +5439,11 @@ function App() {
                               <small>{session.workoutSetName}</small>
                             </span>
                             <span className="progress-day-session-stats">
-                              {session.totalSets} sets · {formatVolume(session.totalVolume)}
+                              {session.totalSets} sets
+                              {session.workingSets === undefined
+                                ? ""
+                                : ` · ${session.workingSets} working`}{" "}
+                              · {formatVolume(session.totalVolume)}
                             </span>
                             <ChevronRight size={16} strokeWidth={3} aria-hidden="true" />
                           </button>

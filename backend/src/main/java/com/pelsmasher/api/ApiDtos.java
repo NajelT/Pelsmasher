@@ -140,7 +140,9 @@ public final class ApiDtos {
         String exerciseName,
         @NotNull @PositiveOrZero BigDecimal weight,
         @PositiveOrZero int reps,
-        @NotNull Instant performedAt
+        @NotNull Instant performedAt,
+        // Absent means a working set; only warm-ups are sent as false.
+        Boolean working
     ) {
     }
 
@@ -173,7 +175,8 @@ public final class ApiDtos {
         BigDecimal weight,
         int reps,
         BigDecimal volume,
-        Instant performedAt
+        Instant performedAt,
+        boolean working
     ) {
     }
 
@@ -200,7 +203,10 @@ public final class ApiDtos {
         BigDecimal previousVolume,
         BigDecimal diff,
         BigDecimal currentBestWeight,
-        BigDecimal previousBestWeight
+        BigDecimal previousBestWeight,
+        int currentWorkingSets,
+        int previousWorkingSets,
+        boolean strengthGrew
     ) {
     }
 
@@ -214,7 +220,9 @@ public final class ApiDtos {
         BigDecimal previousVolume,
         BigDecimal diff,
         String verdict,
-        List<WorkoutAnalyticsExerciseResponse> exercises
+        List<WorkoutAnalyticsExerciseResponse> exercises,
+        int currentWorkingSets,
+        int previousWorkingSets
     ) {
     }
 
@@ -232,7 +240,8 @@ public final class ApiDtos {
         String muscleGroupName,
         Instant completedAt,
         int totalSets,
-        BigDecimal totalVolume
+        BigDecimal totalVolume,
+        int workingSets
     ) {
     }
 }

@@ -59,6 +59,8 @@ export type ApiLoggedSet = {
   setNumber: number;
   volume: number;
   weight: number;
+  // Absent means a working set; only warm-ups are false.
+  working?: boolean;
 };
 
 export type ApiWorkoutSession = {
@@ -80,21 +82,26 @@ export type ApiWorkoutAnalyticsExercise = {
   currentSets: number;
   currentVolume: number;
   diff: number;
+  currentWorkingSets: number;
   name: string;
   previousBestWeight: number;
   previousSets: number;
   previousVolume: number;
+  previousWorkingSets: number;
+  strengthGrew: boolean;
 };
 
 export type ApiWorkoutAnalytics = {
   completedAt: string;
   currentSets: number;
   currentVolume: number;
+  currentWorkingSets: number;
   diff: number;
   durationSeconds: number;
   exercises: ApiWorkoutAnalyticsExercise[];
   previousSets: number;
   previousVolume: number;
+  previousWorkingSets: number;
   verdict: string;
   workoutSetName: string;
 };
@@ -113,6 +120,7 @@ export type ApiWorkoutSessionSummary = {
   totalVolume: number;
   workoutSetId: string;
   workoutSetName: string;
+  workingSets?: number;
 };
 
 export type ApiAuthUser = {
