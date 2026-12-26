@@ -1352,8 +1352,19 @@ const restSignals = [
   { id: "chime", label: "Chime" },
   { id: "gong", label: "Gong" },
   { id: "bell", label: "Bell" },
+  { id: "anime-ahh", label: "Anime ahh" },
+  { id: "bankai", label: "Bankai" },
+  { id: "lightweight", label: "Lightweight" },
+  { id: "murad_legenda", label: "Murad legenda" },
+  { id: "slap", label: "Slap" },
+  { id: "yeah-buddy-lightweight", label: "Yeah buddy" },
   { id: "off", label: "Off" }
 ];
+
+// Built-in signals that are recordings, served from public/sounds.
+const recordedSignals = new Set([
+  "anime-ahh", "bankai", "lightweight", "murad_legenda", "slap", "yeah-buddy-lightweight"
+]);
 
 // "name" is the file name and identifies the sound; "title" is what the user calls it.
 type OwnSound = { data: string; name: string; title?: string };
@@ -1424,6 +1435,16 @@ function playStrikes(context: AudioContext, partials: number[][], offsets: numbe
   }
 }
 
+async function playRecordedSignal(context: AudioContext, signal: string) {
+  const response = await window.fetch(`/sounds/${signal}.mp3`);
+  if (!response.ok) throw new Error("Sound is not available");
+  const source = context.createBufferSource();
+
+  source.buffer = await context.decodeAudioData(await response.arrayBuffer());
+  source.connect(context.destination);
+  source.start();
+}
+
 async function playOwnSound(context: AudioContext, dataUrl: string) {
   const binary = window.atob(dataUrl.slice(dataUrl.indexOf(",") + 1));
   const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
@@ -1445,7 +1466,10 @@ export function playRestSignal(signal = readRestSignal()) {
 
     if (signal === "gong") playStrikes(context, gongPartials, [0]);
     else if (signal === "bell") playStrikes(context, bellPartials, [0, 0.28, 0.56]);
-    else if (ownSound) {
+    else if (recordedSignals.has(signal)) {
+      void playRecordedSignal(context, signal).catch(playSmashCueSound);
+      return;
+    } else if (ownSound) {
       void playOwnSound(context, ownSound.data).catch(playSmashCueSound);
       return;
     } else {

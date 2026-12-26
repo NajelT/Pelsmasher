@@ -16,6 +16,26 @@ test("Off creates no sound at all", () => {
   expect(audio).not.toHaveBeenCalled();
 });
 
+test("a built-in recording is loaded from the app and can be chosen", async () => {
+  const fetchSound = vi.fn(async () => new Response("a"));
+  vi.stubGlobal("fetch", fetchSound);
+  vi.stubGlobal(
+    "AudioContext",
+    class {
+      state = "running";
+      destination = {};
+      decodeAudioData = async () => ({});
+      createBufferSource = () => ({ connect: vi.fn(), start: vi.fn(), buffer: null });
+    }
+  );
+
+  playRestSignal("bankai");
+
+  expect(fetchSound).toHaveBeenCalledWith("/sounds/bankai.mp3");
+  window.localStorage.setItem("pelsmasher.restSignal", "bankai");
+  expect(readRestSignal()).toBe("bankai");
+});
+
 function openSettings() {
   window.localStorage.setItem("pelsmasher.authToken", "token");
   window.localStorage.setItem(
